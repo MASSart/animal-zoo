@@ -156,3 +156,9 @@ h3{margin:4px 0 0;font-size:20px;font-weight:800}
 #mem button.done{background:#d7efbf}
 #mem svg{height:calc(var(--c) - 16px);width:auto}
 #mem button:not(.up) svg{visibility:hidden}
+.ppl{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:12px;width:100%;margin-top:6px}
+.ppl button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 8px 12px;background:#fff;border:3px solid var(--ink);border-radius:20px;color:var(--ink);font:inherit;min-width:0}
+.ppl button:active{background:#ffe9b0}.ppl b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ppl .doll{width:96px;height:96px;display:grid;place-items:center;overflow:hidden}.ppl .doll img{width:100%;margin:auto}.ppl b,.ppl small{border:0}.ppl small{font-size:14px}
+.ppl .plus{font-size:64px;line-height:1;color:var(--leaf)}.ppl small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#zl{width:100%;font:500 16px/1.3 monospace;padding:10px;border:3px solid var(--ink);border-radius:14px;background:#fff;color:var(--ink);resize:none;word-break:break-all;user-select:text;-webkit-user-select:text}
+#sheet>.doll{width:120px}#sheet>.doll img{width:100%}

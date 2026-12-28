@@ -48,7 +48,7 @@ const DECOR = {
 };
 const RANKS = [[0, 'New zookeeper'], [150, 'Junior zookeeper'], [500, 'Zookeeper'], [1200, 'Senior zookeeper'], [2500, 'Animal expert'], [4500, 'Zoo director'], [7000, 'Zoo legend'], [12000, 'Zoo superstar']];
 
-// ---- Saving: this device first, then the player's own private cloud copy if there is one ----
+// ---- Saving: this device first, then a private cloud copy if there is one ----
 const PAL = { food: false, water: false, love: false, pets: 0, plays: 0, bond: 0, wear: {} }; // what a new animal starts with
 const starter = () => ({ ...PAL, wear: {}, id: 1, kind: 'panda', name: 'Mochi', plot: 0, hearts: 2 });
 const fresh = () => ({ v: 3, run: 1, n: 0, day: 1, coins: 0, fp: 0, own: {}, area: 0, hits: 0, me: null, zoo: 'My Zoo', pals: [starter()], decor: {}, bag: {}, known: [], mute: false, won: false, st: { earned: 0, spent: 0, games: 0, fed: 0, cuddles: 0, plays: 0, friend: 0, best: {} } });
@@ -66,28 +66,62 @@ function check(s) {
     if ((s?.v === 2 || s?.v === 3) && s.pals.length && s.pals.every(p => KINDS[p.kind]) && s.st && s.decor && s.bag && AREAS[s.area]) return s.v === 2 ? upgrade3(s) : s;
   } catch {} return null;
 }
-let S = fresh(), cloud = null, cloudBusy = false, cloudDirty = false;
-try { S = check(JSON.parse(localStorage.getItem(KEY))) || S; } catch {}
+// Every player has a zoo of their own, under their own id, on this device and in the cloud copy.
+const PRE = 'animal-zoo-p-', LAST = 'animal-zoo-last', zoos = {}, dirty = new Set();
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7), copyOf = o => JSON.parse(JSON.stringify(o));
+const ahead = (a, b) => a.run > b.run || (a.run === b.run && a.n > b.n);
+const players = () => Object.values(zoos).sort((a, b) => a.born - b.born);
+let S = fresh(), cloud = null, cloudBusy = false, choosing = false;
+function keep(z) { zoos[z.pid] = z; try { localStorage.setItem(PRE + z.pid, JSON.stringify(z)); } catch {} }
+function drop(z) { delete zoos[z.pid]; dirty.delete(z.pid); try { localStorage.removeItem(PRE + z.pid); } catch {} }
+function sameZoo(a, b) { // Is one of these an earlier moment of the other? If that isn't certain they count as two players, so nothing is lost.
+  const [lo, hi] = ahead(a, b) ? [b, a] : [a, b]; if (lo.run !== hi.run || (lo.me && lo.me.name !== hi.me?.name)) return false;
+  return lo.day <= hi.day && ['earned', 'fed', 'cuddles', 'plays', 'games'].every(k => (lo.st[k] || 0) <= (hi.st[k] || 0)) && lo.pals.every(p => hi.pals.some(q => q.id === p.id && q.kind === p.kind));
+}
+try {
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!k.startsWith(PRE)) continue; let z = null; try { z = check(JSON.parse(localStorage.getItem(k))); } catch {} if (z) { z.pid = k.slice(PRE.length); z.born ||= 1; zoos[z.pid] = z; } }
+  if (!localStorage.getItem(LAST)) { // First time here since players got their own zoos: the zoo saved before becomes a player. The old copy stays where it was.
+    const z = check(JSON.parse(localStorage.getItem(KEY))); if (z && (z.me || z.pals.length > 1 || z.coins)) keep({ ...z, pid: newId(), born: 1, old: true });
+    localStorage.setItem(LAST, '-');
+  }
+  S = zoos[localStorage.getItem(LAST)] || players()[0] || S;
+} catch {}
 function save() {
-  S.n++; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {}
-  cloudDirty = true; pushCloud();
+  if (!S.me) return; // a new player is stored once their zookeeper is made
+  S.pid ||= newId(); S.born ||= Date.now(); S.n++; keep(S); try { localStorage.setItem(LAST, S.pid); } catch {}
+  dirty.add(S.pid); pushCloud();
 }
 async function pushCloud() {
-  if (!cloud || cloudBusy || !cloudDirty) return;
-  cloudBusy = true; cloudDirty = false; try { await cloud.set(JSON.parse(JSON.stringify(S))); } catch {}
-  setTimeout(() => { cloudBusy = false; pushCloud(); }, 2500);
+  if (!cloud || cloudBusy || !dirty.size) return;
+  const id = [...dirty][0]; let ok = true; cloudBusy = true; dirty.delete(id); try { await cloud(id).set(copyOf(zoos[id])); } catch { ok = false; dirty.add(id); }
+  setTimeout(() => { cloudBusy = false; if (ok) pushCloud(); }, dirty.size && ok ? 400 : 2500); // after a failure the next save tries again
 }
-(async () => { // People who are not signed in have no cloud copy; their zoo stays on their device.
+(async () => { // People who are not signed in have no cloud copy; their zoos stay on their device.
   try {
     const db = await window.claude?.use?.('db'); if (!db) return;
     const id = await (await window.claude.use('user'))?.id(); if (!id) return;
-    const doc = db.doc(`data/users/${id}/save`), snap = await doc.get(); if (snap.metadata?.fromCache) return;
-    const far = snap.exists ? check(JSON.parse(JSON.stringify(snap.data()))) : null;
-    if (far && (far.run > S.run || (far.run === S.run && far.n > S.n))) { // Whichever zoo has got further wins.
-      S = far; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {}
-      if (!playing) { closeSheet(true); draw(); if (!S.me) maker(true); }
+    const snap = await db.collection(`data/users/${id}`).get(); if (snap.metadata?.fromCache || snap.docs.some(d => d.metadata?.fromCache)) return;
+    const was = S, take = z => { keep(z); if (S.pid === z.pid) S = z; }, inCloud = new Set(); let one = null;
+    for (const d of snap.docs) {
+      const far = check(copyOf(d.data())); if (!far) continue; if (d.id === 'save') { one = far; continue; } if (!d.id.startsWith('p-')) continue;
+      far.pid = d.id.slice(2); far.born ||= 1; const near = zoos[far.pid]; if (!near || ahead(far, near)) take(far); if (!near || !ahead(near, far)) inCloud.add(far.pid);
     }
-    cloud = doc; cloudDirty = !far || far.n !== S.n; pushCloud();
+    if (one) { // The single zoo that this account had before players: it becomes a player once, and its own document is left alone.
+      const from = one.run + '.' + one.n, known = players().filter(z => !z.old);
+      if (!known.some(z => z.from === from)) {
+        const z = known.find(z => sameZoo(z, one)), next = z && !ahead(one, z) ? { ...z, from } : { ...one, from, pid: z ? z.pid : zoos.first ? newId() : 'first', born: z ? z.born : 1 };
+        take(next); inCloud.delete(next.pid);
+      }
+    }
+    for (const mine of players().filter(z => z.old)) { // a zoo from before players on this device: the same as one in the cloud, or someone else's?
+      delete mine.old; const z = players().find(z => z !== mine && !z.old && sameZoo(z, mine)); if (!z) { keep(mine); continue; }
+      const best = ahead(mine, z) ? { ...mine, pid: z.pid, born: z.born, from: z.from } : z; if (best !== z) inCloud.delete(z.pid); drop(mine); keep(best); if (S === mine || S.pid === z.pid) S = best;
+    }
+    if (S.pid) try { localStorage.setItem(LAST, S.pid); } catch {}
+    cloud = pid => db.doc(`data/users/${id}/p-${pid}`); Object.keys(zoos).forEach(k => inCloud.has(k) || dirty.add(k)); pushCloud();
+    if (choosing || (!S.pid && players().length && $('#who')?.value === '')) { if (!S.pid) S = players()[0]; draw(); who(); }
+    else if ($('#no')) draw(); // someone is bringing a zoo here
+    else if (S !== was && !playing) { closeSheet(true); draw(); if (!S.me) maker(true); }
   } catch {}
 })();
 function earn(k) { S.coins += k; S.st.earned += k; }
@@ -136,10 +170,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const veil = $('#veil'), sheet = $('#sheet');
 let onClose = null;
 function openSheet(html, close = true, after) {
-  sheet.className = ''; sheet.innerHTML = (close ? '<button class="x" data-close aria-label="Close">✕</button>' : '') + html; veil.hidden = false; onClose = after || null; WORLD.run(true, true);
+  choosing = false; sheet.className = ''; sheet.innerHTML = (close ? '<button class="x" data-close aria-label="Close">✕</button>' : '') + html; veil.hidden = false; onClose = after || null; WORLD.run(true, true);
   veil.dataset.close = close ? '1' : ''; sheet.scrollTop = 0; sheet.focus({ preventScroll: true });
 }
-function closeSheet(quiet) { if (veil.hidden) return; veil.hidden = true; SNAP.stop(); sheet.innerHTML = ''; if (!playing) WORLD.run(true); const f = onClose; onClose = null; if (!quiet && f) f(); }
+function closeSheet(quiet) { if (veil.hidden) return; veil.hidden = true; choosing = false; SNAP.stop(); sheet.innerHTML = ''; if (!playing) WORLD.run(true); const f = onClose; onClose = null; if (!quiet && f) f(); }
 veil.addEventListener('click', e => { if (e.target.closest('[data-close]:not(#veil)') || (e.target === veil && veil.dataset.close)) { snd.tap(); closeSheet(); } });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !veil.hidden && veil.dataset.close) { closeSheet(); } });
 
@@ -321,9 +355,61 @@ async function nextDay() {
 const newLook = () => { const L = ART.LOOK; return { skin: L.skin[1], hair: 'pony', hairColor: L.hairColor[2], eyes: L.eyes[0], outfit: 'keeper', color: L.color[0], hat: 'safari', extra: 'none', back: 'none' }; };
 const PARTS = [['hair', 'Hair'], ['hairColor', 'Hair color'], ['skin', 'Skin'], ['eyes', 'Eyes'], ['outfit', 'Clothes'], ['color', 'Color'], ['hat', 'Hat'], ['extra', 'Face'], ['back', 'Back']];
 const WORDS = { short: 'Short', bob: 'Bob', long: 'Long', pony: 'Ponytail', pigtails: 'Pigtails', buns: 'Buns', curly: 'Curly', braids: 'Braids', spiky: 'Spiky', tee: 'T-shirt', overalls: 'Overalls', dress: 'Dress', hoodie: 'Hoodie', keeper: 'Zookeeper', coat: 'Coat', sporty: 'Sporty', none: 'None', safari: 'Safari', bow: 'Bow', cap: 'Cap', crown: 'Crown', flower: 'Flowers', panda: 'Panda ears', bunny: 'Bunny ears', party: 'Party', cowboy: 'Cowboy', beanie: 'Beanie', wizard: 'Wizard', tiara: 'Tiara', glasses: 'Glasses', freckles: 'Freckles', shades: 'Sunglasses', star: 'Star', hearts: 'Hearts', whiskers: 'Whiskers', pack: 'Backpack', cape: 'Cape', wings: 'Wings', collar: 'Collar', bandana: 'Bandana', scarf: 'Scarf', bowtie: 'Bow tie', lei: 'Flowers', medal: 'Medal', vest: 'Vest', sweater: 'Sweater', stripes: 'Stripes', hero: 'Hero suit', dots: 'Dots', rainbow: 'Rainbow' };
+function who() { // everyone who has a zoo here
+  openSheet(`<h2>Who’s playing?</h2><div class="ppl">${players().map(z => `<button data-z="${esc(z.pid)}"><span class="doll">${z.me ? SNAP.person(z.me.look) : ico('star')}</span><b>${esc(z.me?.name || 'Zookeeper')}</b><small>${esc(z.zoo)}</small><small>Day ${z.day}, ${z.pals.length} animal${z.pals.length > 1 ? 's' : ''}</small></button>`).join('')}<button id="newbie"><span class="doll plus">+</span><b>New player</b><small>Start a new zoo</small></button></div><button class="link" id="bring">Bring a zoo here</button>`, false); choosing = true; $('#bring').onclick = () => { snd.tap(); bring(); };
+  sheet.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { snd.tap(); swap(zoos[b.dataset.z]); }); $('#newbie').onclick = () => { snd.tap(); swap(fresh()); };
+}
+// ---- Carrying a zoo to another place: the whole zoo fits in the end of a link, which is never sent to the website ----
+const SITE = location.hostname.endsWith('github.io') ? location.origin + location.pathname : 'https://massart.github.io/animal-zoo/';
+const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+async function pack(z) {
+  let b = new TextEncoder().encode(JSON.stringify(z)), t = 'j'; try { b = await through(b, new CompressionStream('deflate-raw')); t = 'z'; } catch {}
+  return t + btoa(Array.from(b, c => String.fromCharCode(c)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function unpack(text) {
+  try {
+    const m = /(?:^|zoo=)([zj])([\w-]{40,20000})\s*$/.exec(text.trim()); let b = Uint8Array.from(atob(m[2].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    if (m[1] === 'z') b = await through(b, new DecompressionStream('deflate-raw')); return clean(check(JSON.parse(new TextDecoder().decode(b))));
+  } catch { return null; }
+}
+function clean(z) { // A link can come from anyone, so only what the game knows is let in.
+  const f = fresh(), num = (v, d = 0) => Number.isFinite(+v) ? Math.max(0, Math.min(1e7, Math.round(+v))) : d, text = (v, n, d) => String(v || d).slice(0, n), word = v => /^#?\w{1,20}$/.test(v), some = (o, ok) => Object.fromEntries(Object.entries(o || {}).filter(ok)), base = newLook();
+  for (const k of ['run', 'n', 'day', 'coins', 'fp', 'area', 'hits']) f[k] = num(z[k], f[k]);
+  f.pid = /^\w{1,24}$/.test(z.pid) ? z.pid : newId(); f.born = Date.now(); f.zoo = text(z.zoo, 16, 'My Zoo'); f.mute = !!z.mute; f.won = !!z.won;
+  f.me = z.me && { name: text(z.me.name, 12, 'Zookeeper'), look: Object.fromEntries(PARTS.map(([k]) => [k, ART.LOOK[k].includes(z.me.look?.[k]) ? z.me.look[k] : base[k]])) };
+  f.pals = z.pals.map((p, i) => ({ ...PAL, id: num(p.id, i + 1), kind: p.kind, name: text(p.name, 12, 'Mochi'), plot: num(p.plot, i), hearts: Math.min(HEARTS, num(p.hearts)), food: !!p.food, water: !!p.water, love: !!p.love, pets: num(p.pets), plays: num(p.plays), bond: num(p.bond), wear: some(p.wear, ([k, v]) => word(k) && word(v)) }));
+  f.known = (z.known || []).filter(k => KINDS[k]); f.own = Object.fromEntries(Object.keys(z.own || {}).filter(k => /^\w+:\w+:#?\w+$/.test(k)).map(k => [k, 1]));
+  f.decor = some(z.decor, ([k, v]) => /^\d+$/.test(k) && DECOR[v]); f.bag = Object.fromEntries(Object.entries(z.bag).filter(([k]) => DECOR[k]).map(([k, v]) => [k, num(v, 1)]));
+  for (const k in f.st) if (k !== 'best') f.st[k] = num(z.st[k]); f.st.best = Object.fromEntries(Object.entries(z.st.best || {}).filter(([k]) => /^\w+$/.test(k)).map(([k, v]) => [k, num(v)])); return f;
+}
+async function carry() {
+  const link = SITE + '#zoo=' + await pack(S);
+  openSheet(`<h2>Play somewhere else</h2><p>This link has a copy of ${esc(S.me.name)}’s zoo in it. Copy it, then paste it into the browser where you want to play.</p><textarea id="zl" readonly rows="3" aria-label="Link with your zoo">${link}</textarea><button class="btn green" id="cp">Copy the link</button><p class="fact" id="ok" role="status"></p><p class="fact">The zoo stays here too. After that, each copy goes its own way, so keep playing in one place.</p>`, true, draw);
+  const box = $('#zl'); box.onclick = () => box.select();
+  $('#cp').onclick = async () => { snd.tap(); let ok = true; try { await navigator.clipboard.writeText(link); } catch { box.focus(); box.select(); try { ok = document.execCommand('copy'); } catch { ok = false; } } if ($('#ok')) $('#ok').textContent = ok ? 'Copied! Now paste it into your browser’s address bar.' : 'Press and hold the link above, then choose Copy.'; };
+}
+const leave = () => players().length ? who() : maker(true);
+function bring() {
+  openSheet(`<h2>Bring a zoo here</h2><p>Where the zoo is now, tap Me, then Play somewhere else, then copy the link. Paste it here.</p><textarea id="zl" rows="3" aria-label="Paste the link here" placeholder="Paste the link here"></textarea><p class="fact" id="ok" role="status"></p><div class="row"><button class="btn plain" id="no">Back</button><button class="btn green" id="go">Next</button></div>`, false);
+  $('#no').onclick = () => { snd.tap(); leave(); }; $('#go').onclick = async () => { snd.tap(); const z = await unpack($('#zl').value); if (z) arrive(z); else if ($('#ok')) $('#ok').textContent = 'That link doesn’t have a whole zoo in it. Copy it again and paste all of it.'; };
+}
+function arrive(z) { // Nothing is replaced unless the player says so.
+  let old = zoos[z.pid]; if (old && old.me?.name !== z.me?.name) { z.pid = newId(); old = null; } old ||= players().find(q => sameZoo(q, z)) || null;
+  const line = q => `Day ${q.day}, ${q.pals.length} animal${q.pals.length > 1 ? 's' : ''}, ${q.coins} coins`, name = esc(z.me?.name || 'Zookeeper');
+  const go = q => { q.n++; keep(q); dirty.add(q.pid); swap(q); pushCloud(); };
+  openSheet(`<div class="doll">${z.me ? SNAP.person(z.me.look) : ico('star')}</div><h2>${old ? `${name} is already here` : `Bring ${name}’s zoo here?`}</h2>${old ? `<p>In the link: ${line(z)}.<br>Already here: ${line(old)}.</p><p>Which one do you want to keep?</p>` : `<p>${line(z)}.${players().length ? ' The other players here keep their own zoos.' : ''}</p>`}<div class="row"><button class="btn plain" id="no">${old ? 'Keep the one here' : 'Not now'}</button><button class="btn green" id="go">${old ? 'Use the one in the link' : 'Bring it here'}</button></div>`, false);
+  $('#no').onclick = () => { snd.tap(); old ? swap(old) : leave(); }; $('#go').onclick = () => { if (zoos[z.pid] !== (old?.pid === z.pid ? old : undefined)) return arrive(z); snd.yay(); if (old) { z.pid = old.pid; z.born = old.born; z.from = old.from; if (!ahead(z, old)) { z.run = old.run; z.n = old.n + 1; } } go(z); };
+}
+async function fromLink() {
+  if (!/zoo=/.test(location.hash)) return false; const z = await unpack(location.hash); try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+  if (z) { if (playing) { playing.stop(); playing = null; $('#game').hidden = true; $('#game').innerHTML = ''; } arrive(z); } else openSheet('<h2>That link didn’t work</h2><p>Part of the zoo is missing from the link. Copy it again and paste all of it.</p><button class="btn" data-close>Okay</button>', false, leave); return true;
+}
+addEventListener('hashchange', fromLink);
+
+function swap(z) { S = z; if (z.pid) try { localStorage.setItem(LAST, z.pid); } catch {} here = null; closeSheet(true); WORLD.reset(); WORLD.home(); draw(); if (!S.me) maker(true); }
 function maker(first) {
   let part = 'hair', run = 0, doll = null; const look = { back: 'none', ...(S.me?.look || newLook()) }, shots = {};
-  openSheet(`<h2>${first ? 'Make your zookeeper' : 'Change my look'}</h2>${first ? '' : `<span class="tag fp">${ico('friend')}${S.fp}</span>`}<div class="stand" id="stand"></div><label class="name" for="who">Name <input id="who" maxlength="12" autocomplete="off" placeholder="Your name" value="${esc(S.me?.name || '')}"></label>${first ? `<label class="name" for="zn">Zoo <input id="zn" maxlength="16" autocomplete="off" value="${esc(S.zoo)}"></label>` : ''}<div class="parts">${PARTS.filter(([k]) => !first || k !== 'back').map(([k, l]) => `<button data-p="${k}">${l}</button>`).join('')}</div><div class="opts" id="opts"></div><p class="fact" id="why"></p><div class="row"><button class="btn plain" id="mixup">Surprise me</button><button class="btn green" id="done">${first ? 'Start' : 'Save'}</button></div>`, !first); sheet.classList.add('wide');
+  openSheet(`<h2>${first ? 'Make your zookeeper' : 'Change my look'}</h2>${first ? '' : `<span class="tag fp">${ico('friend')}${S.fp}</span>`}<div class="stand" id="stand"></div><label class="name" for="who">Name <input id="who" maxlength="12" autocomplete="off" placeholder="Your name" value="${esc(S.me?.name || '')}"></label>${first ? `<label class="name" for="zn">Zoo <input id="zn" maxlength="16" autocomplete="off" value="${esc(S.zoo)}"></label>` : ''}<div class="parts">${PARTS.filter(([k]) => !first || k !== 'back').map(([k, l]) => `<button data-p="${k}">${l}</button>`).join('')}</div><div class="opts" id="opts"></div><p class="fact" id="why"></p><div class="row">${first && players().length ? '<button class="btn plain" id="back">Back</button>' : ''}<button class="btn plain" id="mixup">Surprise me</button><button class="btn green" id="done">${first ? 'Start' : 'Save'}</button></div>${first && !players().length ? '<button class="link" id="bring">I already have a zoo</button>' : ''}`, !first); sheet.classList.add('wide');
   const list = () => Object.keys(ME_SHOP).filter(k => price('me', k, look[k])).map(k => ['me', k, look[k]]), open = k => ART.LOOK[k].filter(v => !first || !price('me', k, v));
   const dress = () => { const old = doll; doll = MODELS.person(look, 84); doll.person = true; SNAP.show($('#stand'), doll, .3); if (old && old.key !== doll.key) MODELS.drop(old.key); };
   const ui = async () => {
@@ -334,6 +420,8 @@ function maker(first) {
   };
   dress(); ui(); sheet.querySelector('.parts').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { part = b.dataset.p; snd.tap(); ui(); $('#opts').scrollLeft = 0; } };
   $('#opts').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { look[part] = b.dataset.v; snd.tap(); dress(); const x = $('#opts').scrollLeft; ui(); $('#opts').scrollLeft = x; } };
+  if ($('#bring')) $('#bring').onclick = () => { snd.tap(); bring(); };
+  if ($('#back')) $('#back').onclick = () => { snd.tap(); S = zoos[S.pid] || players()[0]; WORLD.reset(); WORLD.home(); draw(); who(); };
   $('#mixup').onclick = () => { for (const [k] of PARTS) look[k] = pick(ART.LOOK[k].filter(v => !price('me', k, v))); snd.jump(); dress(); ui(); };
   $('#done').onclick = () => {
     const l = list(); payFor(l); S.me = { name: $('#who').value.trim() || S.me?.name || 'Zookeeper', look }; if (first) S.zoo = $('#zn').value.trim() || 'My Zoo'; save(); closeSheet(true); draw(); snd.yay(); WORLD.cheer();
@@ -345,9 +433,10 @@ function profile() {
   const t = S.st, rank = [...RANKS].reverse().find(r => t.earned >= r[0]), up = RANKS[RANKS.indexOf(rank) + 1], hearts = S.pals.reduce((a, p) => a + p.hearts, 0), best = GAMES.map(g => [g, [3, 2, 1, 0].find(l => t.best[g.id + l] != null)]).filter(b => b[1] != null);
   const row = [['Animals', `${S.pals.length} of ${ORDER.length}`], ['Coins now', S.coins], ['Coins earned', t.earned], ['Animal hearts', `${hearts} of ${S.pals.length * HEARTS}`], ['Walls broken', `${S.area} of ${AREAS.length - 1}`], ['Decorations', Object.keys(S.decor).length], ['Days', S.day], ['Games played', t.games], ['Meals and drinks', t.fed], ['Times petted', t.cuddles], ['Ball games', t.plays], ['Friendship points', t.friend]];
   openSheet(`<div class="hero"><div class="doll">${SNAP.person(S.me.look)}</div><div><h2>${esc(S.me.name)}</h2><b>${rank[1]}</b>${up ? `<div class="bar"><u style="width:${Math.round((t.earned - rank[0]) / (up[0] - rank[0]) * 100)}%"></u></div><small>${up[0] - t.earned} more coins to become ${up[1]}</small>` : '<small>That’s the highest rank!</small>'}<button class="btn" id="look">Change my look</button></div></div>
-    <dl class="stats">${row.map(([l, v]) => `<div><dd>${v}</dd><dt>${l}</dt></div>`).join('')}</dl><h3>Best scores</h3>${best.length ? `<ul class="sum">${best.map(([g, l]) => `<li>${g.name}, ${LEVELS[l]}<b>${t.best[g.id + l]}</b></li>`).join('')}</ul>` : '<p>Play a mini game to set a score.</p>'}<label class="name" for="zn">Zoo name <input id="zn" maxlength="16" autocomplete="off" value="${esc(S.zoo)}"></label><button class="link" id="again">Start a new game</button>`, true, draw); sheet.classList.add('wide');
+    <dl class="stats">${row.map(([l, v]) => `<div><dd>${v}</dd><dt>${l}</dt></div>`).join('')}</dl><h3>Best scores</h3>${best.length ? `<ul class="sum">${best.map(([g, l]) => `<li>${g.name}, ${LEVELS[l]}<b>${t.best[g.id + l]}</b></li>`).join('')}</ul>` : '<p>Play a mini game to set a score.</p>'}<label class="name" for="zn">Zoo name <input id="zn" maxlength="16" autocomplete="off" value="${esc(S.zoo)}"></label><div class="row"><button class="btn plain" id="switch">Switch player</button><button class="btn plain" id="carry">Play somewhere else</button></div><button class="link" id="again">Start my zoo over</button>`, true, draw); sheet.classList.add('wide');
   $('#look').onclick = () => { snd.tap(); maker(false); }; $('#zn').oninput = e => { S.zoo = e.target.value.trim() || 'My Zoo'; save(); };
-  $('#again').onclick = () => { openSheet('<h2>Start over?</h2><p>This clears your animals, coins and zoo. It can’t be undone.</p><div class="row"><button class="btn green" data-close>Keep my zoo</button><button class="btn plain" id="wipe">Start over</button></div>', true, draw); $('#wipe').onclick = () => { S = { ...fresh(), run: S.run + 1, mute: S.mute }; save(); closeSheet(true); WORLD.reset(); WORLD.home(); draw(); maker(true); }; };
+  $('#carry').onclick = () => { snd.tap(); carry(); }; $('#switch').onclick = () => { snd.tap(); who(); };
+  $('#again').onclick = () => { openSheet(`<h2>Start over?</h2><p>This clears ${esc(S.me.name)}’s animals, coins and zoo. It can’t be undone. If someone else wants to play, choose Switch player instead.</p><div class="row"><button class="btn green" data-close>Keep my zoo</button><button class="btn plain" id="wipe">Start over</button></div>`, true, draw); $('#wipe').onclick = () => { S = { ...fresh(), run: S.run + 1, mute: S.mute, pid: S.pid, born: S.born, from: S.from }; closeSheet(true); WORLD.reset(); WORLD.home(); draw(); maker(true); }; };
 }
 
 // ---- Mini games: eight games, four levels each ----
@@ -543,7 +632,8 @@ $('#bar').onclick = e => { const b = e.target.closest('button'); if (!b || busy)
 $('#mute').onclick = () => { S.mute = !S.mute; save(); hud(); snd.tap(); };
 document.querySelectorAll('i[data-i]').forEach(i => i.innerHTML = ART.item(i.dataset.i));
 addEventListener('resize', () => nearby(here));
+const begin = async () => { if (!await fromLink()) leave(); };
 if (WORLD.start($('#view'), $('#labels'), { near: nearby, lost: () => openSheet('<h2>The zoo needs a rest</h2><p>Your zoo is saved. Reload the page to go back in.</p>', false) })) { WORLD.run(true); document.fonts?.ready.then(() => { WORLD.sign(); draw(); }); }
-else openSheet('<h2>This device can’t show the 3D zoo</h2><p>You can still take care of your animals, shop and play every game. Tap Find to visit an animal.</p><button class="btn" data-close>Okay</button>');
-draw(); if (!S.me) maker(true);
+else openSheet('<h2>This device can’t show the 3D zoo</h2><p>You can still take care of your animals, shop and play every game. Tap Find to visit an animal.</p><button class="btn" data-close>Okay</button>', false, begin);
+draw(); if (veil.hidden) begin();
 }
