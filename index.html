@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Animal wall</title>
+<meta name="claude:search" content="A 3D zoo builder game for kids on a phone or tablet. The player designs a zookeeper and walks around the zoo with touch controls, walking up to 27 realistic animals to feed, water, pet and play with them. Friendship points buy animal hats, bows, clothes and fur dyes and more outfits. Eight mini games with four levels win coins, which buy animals and decorations and break walls to expand the zoo. Also: zoo tycoon, pet care game, virtual pets, flappy parrot.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grandstander:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="view" aria-label="Your zoo. Drag to walk, tap to go somewhere."></canvas>
+  <div id="labels" aria-hidden="true"></div>
+  <div id="stick" aria-hidden="true" hidden><u></u></div>
+  <header id="hud">
+    <div class="tag" id="dayTag">Day 1</div>
+    <div class="tag"><i data-i="coin"></i><b id="coins">0</b></div>
+    <div class="tag" title="Friendship points"><i data-i="friend"></i><b id="fp">0</b></div>
+    <button class="tag" id="mute" aria-label="Sound on or off"></button>
+  </header>
+  <button id="hint"></button>
+  <div id="near" hidden></div>
+  <nav id="bar">
+    <button data-go="games"><i data-i="play"></i>Games</button>
+    <button data-go="shop"><i data-i="cart"></i>Shop</button>
+    <button data-go="find"><i data-i="map"></i>Find</button>
+    <button data-go="me"><i id="face"></i>Me</button>
+    <button data-go="next"><i data-i="moon"></i>Next day</button>
+  </nav>
+</main>
+<section id="game" class="screen" hidden></section>
+<div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<div id="night" aria-hidden="true"></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="models.js"></script>
+<script src="art.js"></script>
+<script src="world.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
