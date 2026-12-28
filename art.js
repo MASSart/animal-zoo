@@ -70,5 +70,6 @@ const ART = (() => {
   const crop = (src, i, many, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="photo" aria-hidden="true"><image href="${src}" x="${-i * w}" width="${w * many}" height="${h}" preserveAspectRatio="none"/></svg>`;
   const strip = k => `sprites/${k}.webp`, cell = m => Math.max(0, MOODS.indexOf(m));
   const animal = (k, mood = 'ok') => crop(strip(k), cell(mood), 4, 200, 222), decor = k => crop('sprites/decor.webp', DECOR.indexOf(k), DECOR.length, 116, 114);
-  return { animal, item, decor, strip, cell, LOOK, cloud, svg };
+  const worker = i => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${i * 120 + 24} 8 72 136" width="72" height="136" class="photo" aria-hidden="true"><image href="sprites/workers.webp" width="960" height="152"/></svg>`;
+  return { animal, item, decor, worker, strip, cell, LOOK, cloud, svg };
 })();

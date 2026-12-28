@@ -150,7 +150,7 @@ const WORLD = (() => {
 
   // --- Animals ---
   const need = []; // homes still waiting for their animal to be sculpted
-  function addPen(p) { const at = penAt(p.plot), g = new T.Group(); g.position.set(at.x, 0, at.z); scene.add(g); const q = pens[p.id] = { p, at, g, x: 0, z: 0, yaw: at.s > 0 ? -Math.PI / 2 : Math.PI / 2, next: 0, tx: 0, tz: 0, walk: 0, r: null, t: Math.random() * 40, act: null, look: 0, seenWear: '' }; furnish(q); need.push(q); }
+  function addPen(p) { const at = penAt(p.plot), g = new T.Group(); g.position.set(at.x, 0, at.z); scene.add(g); const q = pens[p.id] = { p, at, g, x: 0, z: 0, yaw: at.s > 0 ? -Math.PI / 2 : Math.PI / 2, next: 0, tx: 0, tz: 0, walk: 0, r: null, t: Math.random() * 40, act: null, look: 0, seenWear: '' }; if (!Object.values(pens).some(o => o !== q && o.p.plot === p.plot)) furnish(q); need.push(q); }
   function furnish(q) {
     seed = 300 + q.p.plot * 17; const k = q.p.kind, b = { w: new Bag(), l: new Bag() }, L = LAND[Math.floor(q.p.plot / 3)], s = q.at.s, back = s * (PW - 1.6);
     if (WET[k]) { const w = mesh(G.disc, M('#4f9fc4', .06, { transparent: true, opacity: .86 }), [back - s * .6, .03, 1.6], [0, 0, 0], [2.7, .05, 2.5]); w.castShadow = false; w.receiveShadow = true; q.g.add(w); for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; b.w.add(G.rock[i % 3], '#a39c8f', [back - s * .6 + Math.cos(a) * 2.75, .05, 1.6 + Math.sin(a) * 2.55], [0, i, 0], [.32, .18, .28], .3); } }
@@ -158,7 +158,7 @@ const WORLD = (() => {
     const kind = L.trees.find(t => !/rock/.test(t)); TREE[kind](b, s * (PW - 1), -PD + 1.2, .72, L.leaf[0]); b.l.add(G.bush[1], L.leaf[L.leaf.length - 1], [s * (PW - 2.6), .35, -PD + .8], [0, 0, 0], [.7, .5, .55], .5);
     b.w.add(G.disc, '#b9694a', [-s * (PW - 1), .14, 1.5], [0, 0, 0], [.42, .28, .42]); b.w.add(G.disc, '#6fbfe0', [-s * (PW - 1), .27, 1.5], [0, 0, 0], [.36, .04, .36]); b.w.add(G.disc, '#8d8f98', [-s * (PW - 1), .14, -1.5], [0, 0, 0], [.42, .28, .42]); q.g.add(b.w.mesh(), b.l.mesh(leafy));
   }
-  function sculptNext() { let best = null, d = 1e9; for (const q of need) { const k = Math.hypot(q.at.x - me.x, q.at.z - me.z); if (k < d) { d = k; best = q; } } if (!best || d > 44) return false; need.splice(need.indexOf(best), 1); if (pens[best.p.id] !== best) return true; const r = best.r = MODELS.animal(best.p.kind); best.size = r.box.getSize(new V3()).multiplyScalar(BIG); r.g.scale.setScalar(BIG); best.big = Math.max(best.size.x, best.size.z) / 2; best.h = best.size.y; r.g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); best.body = r.g; best.g.add(r.g); wear(best); const h = home(best, -1); best.x = best.tx = h[0]; best.z = best.tz = h[1]; return true; }
+  function sculptNext() { let best = null, d = 1e9; for (const q of need) { const k = Math.hypot(q.at.x - me.x, q.at.z - me.z); if (k < d) { d = k; best = q; } } if (!best || d > 44) return false; need.splice(need.indexOf(best), 1); if (pens[best.p.id] !== best) return true; const r = best.r = MODELS.animal(best.p.kind); best.size = r.box.getSize(new V3()).multiplyScalar(BIG); r.g.scale.setScalar(BIG); best.big = Math.max(best.size.x, best.size.z) / 2; best.h = best.size.y; r.g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); best.body = r.g; best.g.add(r.g); wear(best); const h = home(best, -1), nth = save.pals.filter(o => o.plot === best.p.plot && o.id < best.p.id).length; best.x = best.tx = h[0] + best.at.s * nth * 1.5; best.z = best.tz = h[1] + [0, 2.4, -2.4][nth % 3]; return true; }
   const home = (q, toward) => { const m = Math.min(PW - 1.5, q.big + .35); return [clamp(-q.at.s * (PW - m) * .5, -PW + m, PW - m), 0]; };
   function wear(q) { const w = q.p.wear || {}, k = JSON.stringify(w); if (!q.r || q.seenWear === k) return; q.seenWear = k; MODELS.put(q.r, 'hat', w.hat, w.hatC || '#d9405a'); MODELS.put(q.r, 'neck', w.neck, w.neckC || '#3f7fd6'); MODELS.dress(q.r, w.coat, w.coatC || '#3f8fd0'); MODELS.dye(q.r, w.dye); }
   function front(q) { // the place by the fence nearest to the player
@@ -172,6 +172,7 @@ const WORLD = (() => {
       else if (near) { [q.tx, q.tz] = front(q); sp *= 1.5; }
       else if ((q.next -= dt) < 0) { q.next = 3 + Math.random() * 7; const m = Math.min(PW - 1, q.big + .5), n = Math.min(PD - 1, q.big + .5); if (Math.random() < .75) { q.tx = (Math.random() * 2 - 1) * (PW - m); q.tz = (Math.random() * 2 - 1) * (PD - n); } }
       const dx = q.tx - q.x, dz = q.tz - q.z, d = Math.hypot(dx, dz), run = o.run || 1; if (d > .12) { const s = Math.min(d, sp * run * dt); q.x += dx / d * s; q.z += dz / d * s; q.yaw = turn(q.yaw, Math.atan2(dx, dz), Math.min(1, dt * 5)); q.walk = Math.min(1, q.walk + dt * 4); } else { q.walk = Math.max(0, q.walk - dt * 4); if (near || a) q.yaw = turn(q.yaw, Math.atan2(me.x - q.at.x - q.x, me.z - q.at.z - q.z) + (q.p.kind === 'giraffe' ? 0 : .25), Math.min(1, dt * 4)); }
+      for (const o of q.mates || []) if (o.r) { const ex = q.x - o.x, ez = q.z - o.z || .01, e = Math.hypot(ex, ez), room = (q.big + o.big) * .85; if (e < room) { const k = (room - e) / e * Math.min(1, dt * (near ? 1 : 4)); q.x = clamp(q.x + ex * k, -PW + 1, PW - 1); q.z = clamp(q.z + ez * k, -PD + 1, PD - 1); } }
       q.body.position.set(q.x, 0, q.z); q.body.rotation.y = q.yaw; pose(q.r, q.t, { walk: q.walk, pace: clamp(9 / Math.sqrt(q.h), 4, 12) * (run > 1 ? 1.3 : 1), happy: near, flap: near && q.walk > .3 ? .5 : 0, ...o, nod: (o.nod || 0) + (q.p.hearts === 0 && !near ? .3 : 0) });
     }
   }
@@ -207,6 +208,22 @@ const WORLD = (() => {
     }
   }
 
+  // --- Workers: they walk to the animal they look after and stand by its fence ---
+  const crew = {};
+  function addWorker(w, look) { const r = MODELS.person(look, 58); r.g.scale.setScalar(1.45); r.g.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(r.g); crew[w.id] = { w, r, h: r.box.getSize(new V3()).y * 1.45, x: (w.id % 2 ? 1 : -1) * 2.4, z: 2 + w.id % 4, yaw: Math.PI, tx: null, tz: 0, wait: 1, t: w.id * 7, walk: 0, reach: 0, until: 0, here: false }; }
+  function workers(dt) {
+    const top = (save.area + 1) * D - 1.2; for (const id in crew) {
+      const c = crew[id], w = c.w, job = w.on?.[Math.floor(w.step / 3)], q = job && pens[job], far = Math.hypot(c.x - me.x, c.z - me.z); c.t += dt;
+      if (q) { c.tx = q.at.s * (PX - PW - .75); c.tz = q.at.z + 2.7; } else if (c.tx == null && (c.wait -= dt) < 0) { c.tx = (Math.random() < .5 ? -1 : 1) * (1.6 + Math.random() * 1.4); c.tz = clamp(c.z + (Math.random() - .5) * 22, 1, top); }
+      let d = 0; if (c.tx != null) { let gx = c.tx; for (let k = 1; k <= save.area; k++) if (Math.abs(c.z - k * D) < 2.5 && Math.abs(c.tz - c.z) > 1) gx = clamp(c.tx, -GAP + 1, GAP - 1); const dx = gx - c.x, dz = c.tz - c.z; d = Math.hypot(dx, dz); if (d > .15) { const s = Math.min(d, (q ? 3.2 : 1.4) * (far > 34 ? 6 : 1) * dt); let px = dx / d, pz = dz / d; if (far < 1.1) { px += (c.x - me.x) * .9; pz += (c.z - me.z) * .4; } c.x += px * s; c.z += pz * s; c.yaw = turn(c.yaw, Math.atan2(dx, dz), Math.min(1, dt * 7)); } else if (!q) { c.tx = null; c.wait = 3 + Math.random() * 6; } }
+      c.here = !!q && d < .6; const go = c.tx != null && d > .15; c.walk = clamp(c.walk + (go ? dt : -dt) * 5, 0, 1); if (c.here && !go) c.yaw = turn(c.yaw, Math.atan2(q.at.x + q.x - c.x, q.at.z + q.z - c.z), Math.min(1, dt * 5)); c.reach = lerp(c.reach, c.until > time ? 1.25 : 0, Math.min(1, dt * 8));
+      c.r.g.visible = far < 36; c.r.g.position.set(c.x, 0, c.z); c.r.g.rotation.y = c.yaw; if (far < 36) pose(c.r, c.t, { walk: c.walk, pace: 9, reach: c.reach, wave: !q && !go && far < 5 && c.t % 7 < 1.8 });
+    }
+  }
+  function help(w, p, what) { // one bit of care from a worker
+    const c = crew[w.id], q = pens[p.id]; if (!c || !q?.r) return; c.until = time + 1.7; const s = headOf(q); floaty(what, s.x, s.y + .2, s.z, what === 'heart' ? 7 : 3); if (!q.act) perform(q, 1.8, t => what === 'heart' ? { tilt: Math.sin(t * 5) * .12, shut: t > .3, happy: 1 } : { eat: clamp((t - .2) * 4, 0, 1) * (t > 1.5 ? 0 : .8) });
+  }
+
   // --- The player ---
   function setMe(look) { if (!ok) return; const k = JSON.stringify(look); if (me.key === k) return; me.key = k; if (me.r) { me.r.g.removeFromParent(); MODELS.drop(me.r.key); } me.r = MODELS.person(look, 92); me.r.g.scale.setScalar(1.42); me.r.g.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(me.r.g); }
   function solid(x, z) { // keeps the player out of fences, decorations and walls
@@ -219,7 +236,7 @@ const WORLD = (() => {
     if (far) p.push([lane(x), z]); const a = Math.floor(z / D); if (-side(a) === Math.sign(x) && Math.abs(x) > 8 && z - a * D > 17) p.push([lane(x), a * D + 23.5], [Math.sign(x) * 11.5, a * D + 23.5]); p.push([x, z]); return p;
   }
   function doorstep(t) { if (t.type === 'pal' || t.type === 'plot') { const p = penAt(t.type === 'pal' ? t.plot : t.i); return [p.s * (PX - PW - 1.05), p.z]; } if (t.type === 'spot') { const s = spotAt(t.i); return [s.x + (s.x > 0 ? -1 : 1) * 1.9, s.z + (t.i % 4 < 2 ? 1 : -1) * .9]; } return [0, (save.area + 1) * D - 2.4]; }
-  function go(t, jump) { const [x, z] = doorstep(t); if (jump) { me.x = x; me.z = z; me.path = []; const c = centre(t); me.yaw = Math.atan2(c[0] - x, c[1] - z); view.yaw = me.yaw; lookAround(); snap = true; } else me.path = route(x, z); }
+  function go(t, jump) { if (t.type === 'pal') chosen[t.plot] = t.id; const [x, z] = doorstep(t); if (jump) { me.x = x; me.z = z; me.path = []; const c = centre(t); me.yaw = Math.atan2(c[0] - x, c[1] - z); view.yaw = me.yaw; lookAround(); snap = true; } else me.path = route(x, z); }
   const centre = t => { if (t.type === 'wall') return [0, (save.area + 1) * D]; if (t.type === 'spot') { const s = spotAt(t.i); return [s.x, s.z]; } const p = penAt(t.type === 'pal' ? t.plot : t.i), q = t.type === 'pal' && pens[t.id]; return q ? [p.x + q.x * .6, p.z + q.z * .6] : [p.x, p.z]; };
   function player(dt) {
     let mx = 0, my = 0; if (stick.id != null) { mx = stick.x; my = stick.y; } const kx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0), ky = (keys.w || keys.arrowup ? 1 : 0) - (keys.s || keys.arrowdown ? 1 : 0); if (kx || ky) { mx = kx; my = ky; }
@@ -244,9 +261,10 @@ const WORLD = (() => {
 
   // --- What she is standing next to ---
   let focus = null, tick = 0;
+  const chosen = {}, palIn = i => save.pals.find(p => p.plot === i && p.id === chosen[i]) || save.pals.find(p => p.plot === i); // which of the animals sharing a home she is with
   function lookAround() {
     if (!save) return; let best = null, d = 1e9; const a = clamp(Math.floor(me.z / D), 0, save.area), put = (t, k) => { if (k < d) { d = k; best = t; } };
-    for (let i = a * 3; i < a * 3 + 3; i++) { const p = penAt(i), k = Math.hypot(Math.max(0, Math.abs(me.x - p.x) - PW), Math.max(0, Math.abs(me.z - p.z) - PD)), pal = save.pals.find(q => q.plot === i); if (k < 2.1) put(pal ? { type: 'pal', id: pal.id, plot: i } : { type: 'plot', i }, k); }
+    for (let i = a * 3; i < a * 3 + 3; i++) { const p = penAt(i), k = Math.hypot(Math.max(0, Math.abs(me.x - p.x) - PW), Math.max(0, Math.abs(me.z - p.z) - PD)), pal = palIn(i); if (k < 2.1) put(pal ? { type: 'pal', id: pal.id, plot: i } : { type: 'plot', i }, k); }
     for (let i = a * 4; i < a * 4 + 4; i++) { const s = spotAt(i), k = Math.hypot(me.x - s.x, me.z - s.z) - (save.decor[i] ? 1.3 : .4); if (k < 1.5) put({ type: 'spot', i }, k + .3); } if (save.wall && (save.area + 1) * D - me.z < 5 && Math.abs(me.x) < 9) put({ type: 'wall' }, 1.9);
     const id = t => t ? t.type + (t.id ?? t.i ?? '') : ''; if (id(best) !== id(focus)) { focus = best; hooks.near?.(best); }
   }
@@ -255,15 +273,16 @@ const WORLD = (() => {
   const tags = {}; const v = new V3();
   function tag(key, html, cls = '') { let e = tags[key]; if (!e) { e = tags[key] = document.createElement('div'); labels.append(e); } if (e.dataset.h !== html) { e.dataset.h = html; e.innerHTML = html; } e.className = 'lab ' + cls; e.live = true; return e; }
   function place(e, x, y, z, far) { const d = Math.hypot(x - me.x, z - me.z); v.set(x, y, z).project(cam); const show = d < far && v.z < 1 && Math.abs(v.x) < 1.1 && v.y > -1.1 && v.y < 1.2; if (e.off !== !show) { e.off = !show; e.style.display = show ? '' : 'none'; } if (show) { const s = clamp(1.15 - d / 42, .62, 1); e.style.transform = `translate(-50%,-100%) translate(${((v.x + 1) / 2 * innerWidth).toFixed(1)}px,${Math.max(118, (1 - v.y) / 2 * innerHeight).toFixed(1)}px) scale(${s.toFixed(2)})`; e.style.zIndex = Math.round(100 - d); } }
-  function drawTags() { for (const id in pens) { const q = pens[id], e = tags['p' + id]; if (e) place(e, q.at.x + q.x, (q.h || 1.4) + .45, q.at.z + q.z, 26); } for (const k in tags) if (k[0] === 's') { const e = tags[k]; place(e, e.at[0], e.at[1], e.at[2], 17); } }
+  function drawTags() { for (const id in crew) { const c = crew[id], e = tags['w' + id]; if (e) place(e, c.x, c.h + .3, c.z, 20); } for (const id in pens) { const q = pens[id], e = tags['p' + id]; if (e) place(e, q.at.x + q.x, (q.h || 1.4) + .45, q.at.z + q.z, 26); } for (const k in tags) if (k[0] === 's') { const e = tags[k]; place(e, e.at[0], e.at[1], e.at[2], 17); } }
 
   // --- Match the scene to the save ---
   const spots = {};
   function sync(s, wall, html) {
     save = s; save.wall = wall; if (!ok) return; for (let a = 0; a <= Math.min(LAND.length - 1, s.area + 1); a++) buildArea(a); entrance(s.zoo); for (let a = 0; a <= s.area; a++) if (a < LAND.length - 1) setWall(a, a < s.area ? 5 : s.hits, a < s.area); if (s.area === LAND.length - 1) endHedge();
-    for (const id in pens) { const p = s.pals.find(q => q.id === +id); if (!p || p.kind !== pens[id].p.kind || p.plot !== pens[id].p.plot) { pens[id].g.removeFromParent(); delete pens[id]; } else pens[id].p = p; } for (const p of s.pals) if (!pens[p.id]) addPen(p); else wear(pens[p.id]);
+    for (const id in pens) { const p = s.pals.find(q => q.id === +id); if (!p || p.kind !== pens[id].p.kind || p.plot !== pens[id].p.plot) { pens[id].g.removeFromParent(); delete pens[id]; } else pens[id].p = p; } for (const p of s.pals) if (!pens[p.id]) addPen(p); else wear(pens[p.id]); for (const id in pens) pens[id].mates = Object.values(pens).filter(o => o !== pens[id] && o.p.plot === pens[id].p.plot);
+    for (const id in crew) if (!s.staff.some(w => w.id === +id)) { crew[id].r.g.removeFromParent(); delete crew[id]; } for (const w of s.staff) { if (!crew[w.id]) addWorker(w, html.look(w)); crew[w.id].w = w; }
     for (const k in decor) if (s.decor[k] !== decor[k].k) { decor[k].g.removeFromParent(); delete decor[k]; } for (const k in s.decor) if (!decor[k]) { const g = decorModel(s.decor[k]), at = spotAt(+k); g.position.set(at.x, 0, at.z); g.rotation.y = at.x > 0 ? -Math.PI / 2 : Math.PI / 2; scene.add(g); decor[k] = { k: s.decor[k], g, t: time }; }
-    for (const k in tags) tags[k].live = false; for (const p of s.pals) tag('p' + p.id, html.pal(p), 'pal'); const flat = (key, at, h, txt) => { tag('s' + key, txt, 'add').at = [at.x, h, at.z]; };
+    for (const k in tags) tags[k].live = false; for (const p of s.pals) tag('p' + p.id, html.pal(p), 'pal'); for (const w of s.staff) tag('w' + w.id, html.worker(w), 'crew'); const flat = (key, at, h, txt) => { tag('s' + key, txt, 'add').at = [at.x, h, at.z]; };
     for (let i = 0; i < (s.area + 1) * 3; i++) { if (!s.pals.some(p => p.plot === i)) flat('plot' + i, penAt(i), 1.3, html.plot); } for (let i = 0; i < (s.area + 1) * 4; i++) { const at = spotAt(i); if (!s.decor[i]) { flat('spot' + i, at, .7, html.spot); if (!spots[i]) { spots[i] = mesh(new T.RingGeometry(.95, 1.12, 36), new T.MeshBasicMaterial({ color: '#fff8ea', transparent: true, opacity: .75, side: 2 }), [at.x, .03, at.z], [-Math.PI / 2, 0, 0]); spots[i].castShadow = false; scene.add(spots[i]); } spots[i].visible = true; } else if (spots[i]) spots[i].visible = false; } if (wall) flat('wall', { x: 0, z: (s.area + 1) * D }, 3.9, html.wall);
     for (const k in tags) if (!tags[k].live) { tags[k].remove(); delete tags[k]; } wantGuests = matchMedia('(prefers-reduced-motion: reduce)').matches ? 3 : Math.min(8, 1 + Math.floor(s.pals.reduce((a, p) => a + p.hearts, 0) / 3)); if (!guests.length || s.pals.length) lookAround();
   }
@@ -282,8 +301,9 @@ const WORLD = (() => {
   function tap(x, y) {
     ray.setFromCamera(new T.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), cam); let t = null, best = 1e9; const s = new T.Sphere(), hit = new V3();
     for (const id in pens) { const q = pens[id]; if (!q.r || !q.body.visible) continue; s.center.set(q.at.x + q.x, q.h / 2, q.at.z + q.z); s.radius = Math.max(.7, Math.max(q.h / 2, q.big) * .9); if (ray.ray.intersectSphere(s, hit)) { const d = hit.distanceTo(cam.position); if (d < best) { best = d; t = { type: 'pal', id: +id, plot: q.p.plot }; } } }
+    let man = null; for (const id in crew) { const c = crew[id]; if (!c.r.g.visible) continue; s.center.set(c.x, c.h / 2, c.z); s.radius = c.h * .45; if (ray.ray.intersectSphere(s, hit)) { const d = hit.distanceTo(cam.position); if (d < best) { best = d; man = +id; } } } if (man != null) return hooks.worker?.(man);
     if (!t && save.wall) { const w = new T.Plane(new V3(0, 0, -1), (save.area + 1) * D); if (ray.ray.intersectPlane(w, hit) && hit.y > 0 && hit.y < 3.5 && Math.abs(hit.x) < 21 && hit.distanceTo(cam.position) < 40) t = { type: 'wall' }; }
-    if (!t && ray.ray.intersectPlane(ground, hit)) { const a = clamp(Math.floor(hit.z / D), 0, save.area); for (let i = a * 3; i < a * 3 + 3; i++) { const p = penAt(i); if (Math.abs(hit.x - p.x) < PW + .3 && Math.abs(hit.z - p.z) < PD + .3) { const pal = save.pals.find(q => q.plot === i); t = pal ? { type: 'pal', id: pal.id, plot: i } : { type: 'plot', i }; } } for (let i = a * 4; i < a * 4 + 4; i++) { const p = spotAt(i); if (Math.hypot(hit.x - p.x, hit.z - p.z) < 1.5) t = { type: 'spot', i }; } if (!t) { const [gx, gz] = solid(hit.x, hit.z); if (hit.distanceTo(cam.position) < 60) { me.path = route(gx, gz); ripple(gx, gz); } return; } }
+    if (!t && ray.ray.intersectPlane(ground, hit)) { const a = clamp(Math.floor(hit.z / D), 0, save.area); for (let i = a * 3; i < a * 3 + 3; i++) { const p = penAt(i); if (Math.abs(hit.x - p.x) < PW + .3 && Math.abs(hit.z - p.z) < PD + .3) { const pal = palIn(i); t = pal ? { type: 'pal', id: pal.id, plot: i } : { type: 'plot', i }; } } for (let i = a * 4; i < a * 4 + 4; i++) { const p = spotAt(i); if (Math.hypot(hit.x - p.x, hit.z - p.z) < 1.5) t = { type: 'spot', i }; } if (!t) { const [gx, gz] = solid(hit.x, hit.z); if (hit.distanceTo(cam.position) < 60) { me.path = route(gx, gz); ripple(gx, gz); } return; } }
     if (t) { go(t); hooks.tap?.(t); }
   }
   let mark; function ripple(x, z) { if (!mark) { mark = mesh(new T.RingGeometry(.3, .4, 30), new T.MeshBasicMaterial({ color: '#fff', transparent: true, side: 2 }), [0, .05, 0], [-Math.PI / 2, 0, 0]); mark.castShadow = false; scene.add(mark); } mark.position.set(x, .05, z); mark.t = 0; }
@@ -305,14 +325,14 @@ const WORLD = (() => {
   }
   let chore = 0;
   function step(dt) {
-    if (!save) return; player(dt); animals(dt); people(dt); effects(dt); if ((tick -= dt) < 0) { tick = .15; lookAround(); } if ((chore -= dt) < 0) { chore = .12; if (!sculptNext() && guests.length < wantGuests && me.r) addGuest(); }
+    if (!save) return; player(dt); animals(dt); people(dt); workers(dt); effects(dt); if ((tick -= dt) < 0) { tick = .15; lookAround(); } if ((chore -= dt) < 0) { chore = .12; if (!sculptNext() && guests.length < wantGuests && me.r) addGuest(); }
     if (mark && mark.t < 1) { mark.t += dt * 1.8; mark.scale.setScalar(.6 + mark.t); mark.material.opacity = 1 - mark.t; } for (const k in decor) { const d = decor[k], a = Math.min(1, (time - d.t) * 2.4); d.g.scale.setScalar(a < 1 ? a * (1 + Math.sin(a * Math.PI) * .25) : 1); if (d.k === 'carousel') d.g.rotation.y += dt * .5; }
     camera(dt); drawTags(); R.render(scene, cam);
   }
   return {
-    start, sync, act, go, setMe, tap, decorModel, DECOR, get ok() { return ok; }, get focus() { return focus; }, me, view, pens, guests, get info() { return R?.info; }, step, get cam() { return cam; },
+    start, sync, act, help, crew, atWork: id => !ok || !!crew[id]?.here, go, setMe, tap, decorModel, DECOR, get ok() { return ok; }, get focus() { return focus; }, me, view, pens, guests, get info() { return R?.info; }, step, get cam() { return cam; },
     run(v, dim = false) { on = v; slow = dim; if (v) for (const k in keys) delete keys[k]; if (ok && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); } if (labels) labels.hidden = !v || dim; }, ready: () => !ok || !need.some(q => Math.hypot(q.at.x - me.x, q.at.z - me.z) < 20), look: lookAround,
-    smash(a, hits, down) { if (!ok) return; shake = .45; setWall(a, hits, down, true); }, float(p, k, n) { const q = pens[p.id]; if (q?.r) floaty(k, q.at.x + q.x, q.h, q.at.z + q.z, n); }, lift(px) { liftTo = px; }, cheer() { me.wave = time + 1.8; }, sign() { boardName = null; }, home() { me.x = 0; me.z = -5.5; me.yaw = view.yaw = 0; me.path = []; snap = true; }, stop() { cancelAnimationFrame(raf); raf = 0; }, reset() { for (const g of guests) g.r.g.removeFromParent(); guests.length = 0; for (const a in walls) { walls[a].g.removeFromParent(); delete walls[a]; } },
+    smash(a, hits, down) { if (!ok) return; shake = .45; setWall(a, hits, down, true); }, float(p, k, n) { const q = pens[p.id]; if (q?.r) floaty(k, q.at.x + q.x, q.h, q.at.z + q.z, n); }, lift(px) { liftTo = px; }, cheer() { me.wave = time + 1.8; }, sign() { boardName = null; }, home() { me.x = 0; me.z = -5.5; me.yaw = view.yaw = 0; me.path = []; snap = true; }, stop() { cancelAnimationFrame(raf); raf = 0; }, reset() { for (const set of [pens, crew]) for (const id in set) { (set[id].g || set[id].r.g).removeFromParent(); delete set[id]; } need.length = 0; for (const g of guests) g.r.g.removeFromParent(); guests.length = 0; for (const a in walls) { walls[a].g.removeFromParent(); delete walls[a]; } },
   };
 })();
 

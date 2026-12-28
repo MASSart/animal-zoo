@@ -48,10 +48,27 @@ const DECOR = {
 };
 const RANKS = [[0, 'New zookeeper'], [150, 'Junior zookeeper'], [500, 'Zookeeper'], [1200, 'Senior zookeeper'], [2500, 'Animal expert'], [4500, 'Zoo director'], [7000, 'Zoo legend'], [12000, 'Zoo superstar']];
 
+// ---- Workers ----
+// Each worker looks after up to JOBS animals a day. Days spent with one animal and with its species are counted; enough of them make an expert, and each species expert makes room for one more of that animal.
+const JOBS = 2, PAL_EXPERT = 3, KIND_EXPERT = 5, HERD = 3, HIRE = [60, 110, 180, 260, 360, 480, 620, 800], EXTRA = 60;
+const WORKERS = [
+  { name: 'Rosa', about: 'Rosa sings to the animals while they eat.', look: { skin: '#c68655', hair: 'braids', hairColor: '#2f2430', eyes: '#7a4a2f', outfit: 'overalls', color: '#e2604f', hat: 'none', extra: 'none', back: 'none' } },
+  { name: 'Finn', about: 'Finn used to walk every dog on the street.', look: { skin: '#ffe0c7', hair: 'spiky', hairColor: '#c9452f', eyes: '#4c9a5c', outfit: 'tee', color: '#7cbf67', hat: 'cap', extra: 'freckles', back: 'none' } },
+  { name: 'Amara', about: 'Amara knows a fact about every animal.', look: { skin: '#6b412a', hair: 'curly', hairColor: '#2f2430', eyes: '#3a2f38', outfit: 'keeper', color: '#ffd04f', hat: 'none', extra: 'glasses', back: 'none' } },
+  { name: 'Kenji', about: 'Kenji is quiet, so shy animals like him.', look: { skin: '#f9c9a0', hair: 'short', hairColor: '#2f2430', eyes: '#3a2f38', outfit: 'hoodie', color: '#6b82d6', hat: 'none', extra: 'none', back: 'pack' } },
+  { name: 'Bea', about: 'Bea never forgets a birthday, even a tortoise’s.', look: { skin: '#e5a878', hair: 'bob', hairColor: '#8d74d8', eyes: '#7d6bb8', outfit: 'overalls', color: '#b07ad6', hat: 'beanie', extra: 'none', back: 'none' } },
+  { name: 'Omar', about: 'Omar can whistle like twelve different birds.', look: { skin: '#99613b', hair: 'short', hairColor: '#5e3a28', eyes: '#7a4a2f', outfit: 'keeper', color: '#57b5d9', hat: 'safari', extra: 'none', back: 'none' } },
+  { name: 'Tilly', about: 'Tilly gives the best scratches behind the ears.', look: { skin: '#ffe0c7', hair: 'pigtails', hairColor: '#f3cf73', eyes: '#3f7fb5', outfit: 'dress', color: '#f090b4', hat: 'bow', extra: 'none', back: 'none' } },
+  { name: 'Marcus', about: 'Marcus wants to meet every animal in the world.', look: { skin: '#6b412a', hair: 'spiky', hairColor: '#2f2430', eyes: '#7a4a2f', outfit: 'sporty', color: '#f5a03c', hat: 'none', extra: 'none', back: 'none' } },
+];
+const palExpert = (w, p) => (w.bond[p.id] || 0) >= PAL_EXPERT, kindExpert = (w, k) => (w.kinds[k] || 0) >= KIND_EXPERT;
+const herd = k => S.pals.filter(p => p.kind === k), room = k => Math.min(HERD, 1 + S.staff.filter(w => kindExpert(w, k)).length), species = () => new Set(S.pals.map(p => p.kind)).size;
+const minder = p => S.staff.find(w => w.on?.includes(p.id));
+
 // ---- Saving: this device first, then a private cloud copy if there is one ----
 const PAL = { food: false, water: false, love: false, pets: 0, plays: 0, bond: 0, wear: {} }; // what a new animal starts with
 const starter = () => ({ ...PAL, wear: {}, id: 1, kind: 'panda', name: 'Mochi', plot: 0, hearts: 2 });
-const fresh = () => ({ v: 3, run: 1, n: 0, day: 1, coins: 0, fp: 0, own: {}, area: 0, hits: 0, me: null, zoo: 'My Zoo', pals: [starter()], decor: {}, bag: {}, known: [], mute: false, won: false, st: { earned: 0, spent: 0, games: 0, fed: 0, cuddles: 0, plays: 0, friend: 0, best: {} } });
+const fresh = () => ({ v: 3, run: 1, n: 0, day: 1, coins: 0, fp: 0, own: {}, area: 0, hits: 0, me: null, zoo: 'My Zoo', pals: [starter()], decor: {}, bag: {}, known: [], staff: [], mute: false, won: false, st: { earned: 0, spent: 0, games: 0, fed: 0, cuddles: 0, plays: 0, friend: 0, best: {} } });
 function upgrade(o) { // A zoo from the first version keeps its animals, coins, names and decorations.
   const s = fresh(); s.run = o.run; s.n = o.n + 1; s.day = Math.max(1, o.day); s.coins = o.coins; s.mute = !!o.mute; s.st.earned = o.coins + o.wall * 40;
   if (o.pals.length) s.pals = o.pals.map((p, i) => ({ ...PAL, wear: {}, id: i + 1, kind: p.kind, name: p.name, plot: i, hearts: Math.max(1, Math.min(HEARTS, p.hearts + 1)) }));
@@ -63,7 +80,7 @@ function upgrade3(s) { // A zoo from the second version keeps everything and get
 function check(s) {
   try {
     if (s?.v === 1 && Array.isArray(s.pals) && Array.isArray(s.decor) && s.pals.every(p => KINDS[p.kind])) return upgrade(s);
-    if ((s?.v === 2 || s?.v === 3) && s.pals.length && s.pals.every(p => KINDS[p.kind]) && s.st && s.decor && s.bag && AREAS[s.area]) return s.v === 2 ? upgrade3(s) : s;
+    if ((s?.v === 2 || s?.v === 3) && s.pals.length && s.pals.every(p => KINDS[p.kind]) && s.st && s.decor && s.bag && AREAS[s.area]) { s.staff ||= []; return s.v === 2 ? upgrade3(s) : s; }
   } catch {} return null;
 }
 // Every player has a zoo of their own, under their own id, on this device and in the cloud copy.
@@ -183,7 +200,7 @@ const at = plot => S.pals.find(p => p.plot === plot), cared = p => p.food && p.w
 const openPlots = () => (S.area + 1) * PLOTS, freePlot = () => { for (let i = 0; i < openPlots(); i++) if (!at(i)) return i; return -1; };
 const freeSpot = () => { for (let i = 0; i < (S.area + 1) * SPOTS; i++) if (!S.decor[i]) return i; return -1; };
 const needs = p => [!p.food && KINDS[p.kind].food, !p.water && 'water', !p.love && 'heart'].filter(Boolean);
-const TAGS = { pal: p => `<b>${esc(p.name)}</b>${needs(p).map(ico).join('')}`, plot: '<b>+</b>', spot: '<b>+</b>', wall: '' };
+const TAGS = { pal: p => `<b>${esc(p.name)}</b>${needs(p).map(ico).join('')}`, plot: '<b>+</b>', spot: '<b>+</b>', wall: '', worker: w => esc(w.name), look: w => WORKERS[w.k].look };
 const spotOf = p => ({ type: 'pal', id: p.id, plot: p.plot });
 let here = null; // what the zookeeper is standing next to
 function draw() { WORLD.sync(S, !!AREAS[S.area + 1], TAGS); if (S.me) WORLD.setMe(S.me.look); hud(); nearby(here); }
@@ -191,12 +208,14 @@ function visit(t, jump) { WORLD.go(t, jump); if (!WORLD.ok) nearby(t); }
 function hud() {
   $('#coins').textContent = S.coins; $('#fp').textContent = S.fp; $('#dayTag').textContent = 'Day ' + S.day; $('#mute').innerHTML = ico(S.mute ? 'soundOff' : 'soundOn');
   const f = $('#face'), k = JSON.stringify(S.me?.look); if (f.dataset.k !== k) { f.dataset.k = k; f.innerHTML = S.me ? SNAP.person(S.me.look) : ico('star'); }
-  const c = AREAS[S.area + 1]?.hit, sad = S.pals.find(p => !cared(p)), next = ORDER.find(k => KINDS[k].area <= S.area && !S.pals.some(p => p.kind === k)); let t, go;
-  if (sad) { t = `${sad.name} needs ${[!sad.food && 'food', !sad.water && 'water', !sad.love && 'petting'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`; go = () => visit(spotOf(sad), WORLD.ok && Math.abs(Math.floor(sad.plot / PLOTS) * 32 - WORLD.me.z) > 60); }
+  const c = AREAS[S.area + 1]?.hit, sad = S.pals.find(p => !cared(p) && !minder(p)), wait = S.pals.find(p => !cared(p)), idle = wait && S.staff.some(w => !w.on), next = ORDER.find(k => KINDS[k].area <= S.area && !S.pals.some(p => p.kind === k)); let t, go;
+  if (idle) { t = 'Choose who your workers look after today.'; go = rota; }
+  else if (sad) { t = `${sad.name} needs ${[!sad.food && 'food', !sad.water && 'water', !sad.love && 'petting'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`; go = () => visit(spotOf(sad), WORLD.ok && Math.abs(Math.floor(sad.plot / PLOTS) * 32 - WORLD.me.z) > 60); }
   else if (next && S.coins >= KINDS[next].cost) { t = `You can get ${an(next)}! Open the shop.`; go = () => shop('pals'); }
   else if (next) { t = `${KINDS[next].cost - S.coins} more coins for ${an(next)}. Play a game!`; go = menu; }
   else if (c && S.coins >= c) { t = 'You can hit the wall! Tap here to walk there.'; go = () => visit({ type: 'wall' }); }
   else if (c) { t = `${c - S.coins} more coins to hit the wall. Play a game!`; go = menu; }
+  else if (wait) { t = `${minder(wait).name} is looking after ${wait.name}.`; go = () => visit(spotOf(wait)); }
   else { t = 'Everyone is happy. Go to the next day!'; go = askNext; }
   $('#hint').textContent = t; $('#hint').onclick = () => { snd.tap(); go(); }; $('#bar [data-go=next]').classList.toggle('nudge', !sad);
 }
@@ -214,8 +233,10 @@ function nearby(t) {
 }
 function actions(p) {
   const k = KINDS[p.kind], tick = '<u>✓</u>';
-  panel.innerHTML = `<button class="who" id="about" aria-label="About ${esc(p.name)}"><b>${esc(p.name)}</b><span>${heartRow(p)}</span></button><p id="say" role="status">${say(p)}</p><div class="acts">
+  const mates = S.pals.filter(q => q.plot === p.plot), w = minder(p);
+  panel.innerHTML = `${mates.length > 1 ? `<div class="mates">${mates.map(q => `<button data-m="${q.id}" aria-pressed="${q === p}">${esc(q.name)}${needs(q).length ? '' : ' ✓'}</button>`).join('')}</div>` : ''}<button class="who" id="about" aria-label="About ${esc(p.name)}"><b>${esc(p.name)}</b><span>${heartRow(p)}</span></button><p id="say" role="status">${w && !cared(p) ? `${esc(w.name)} is looking after ${esc(p.name)} today.` : say(p)}</p><div class="acts">
     <button data-a="food" ${p.food ? 'disabled' : ''}>${ico(k.food)}Feed${p.food ? tick : ''}</button><button data-a="water" ${p.water ? 'disabled' : ''}>${ico('water')}Water${p.water ? tick : ''}</button><button data-a="pet">${ico('heart')}Pet${p.love ? tick : ''}</button><button data-a="play">${ico('ball')}Play${p.plays ? tick : ''}</button><button data-a="dress">${ico('hanger')}Dress up</button></div>`;
+  panel.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { snd.tap(); visit(spotOf(S.pals.find(q => q.id === +b.dataset.m))); });
   if (!p.food && !S.known.includes(p.kind)) panel.querySelector('[data-a=food] i').innerHTML = ART.item('bowl');
   $('#about').onclick = () => { snd.tap(); about(p); }; panel.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const a = b.dataset.a; if (busy) return; if (a === 'dress') { snd.tap(); return dressUp(p); } if (a === 'food' && !S.known.includes(p.kind)) { snd.tap(); return foods(p); } doIt(p, a === 'food' ? k.food : a === 'pet' ? 'heart' : a, b); });
 }
@@ -244,8 +265,8 @@ const heartRow = p => Array.from({ length: HEARTS }, (_, i) => ico(i < p.hearts 
 function nameBox(p) { const i = $('#nm'); if (!i) return; i.oninput = () => { const v = i.value.trim().slice(0, 12); if (v) { p.name = v; save(); } }; i.onkeydown = e => { if (e.key === 'Enter') i.blur(); }; }
 function model(p) { const r = MODELS.animal(p.kind), w = p.wear || {}; MODELS.put(r, 'hat', w.hat, w.hatC || '#d9405a'); MODELS.put(r, 'neck', w.neck, w.neckC || '#3f7fd6'); MODELS.dress(r, w.coat, w.coatC || '#3f8fd0'); MODELS.dye(r, w.dye); return r; }
 function about(p) {
-  openSheet(`<div class="stand" id="stand"></div><label class="name" for="nm"><input id="nm" maxlength="12" autocomplete="off" aria-label="Name" value="${esc(p.name)}"></label><div class="hearts">${heartRow(p)}</div><p>${KINDS[p.kind].label}. You have earned ${p.bond} friendship points together.</p><p class="fact">${KINDS[p.kind].fact}</p><div class="row"><button class="btn" id="dr">${ico('hanger')}Dress up</button><button class="btn green" data-close>Done</button></div>`, true, draw);
-  SNAP.show($('#stand'), model(p)); nameBox(p); $('#dr').onclick = () => { snd.tap(); dressUp(p); };
+  openSheet(`<div class="stand" id="stand"></div><label class="name" for="nm"><input id="nm" maxlength="12" autocomplete="off" aria-label="Name" value="${esc(p.name)}"></label><div class="hearts">${heartRow(p)}</div><p>${KINDS[p.kind].label}. You have earned ${p.bond} friendship points together.</p>${S.staff.length ? `<div class="crewline">${S.staff.map(w => `<button data-w="${w.id}">${ART.worker(w.k)}<b>${esc(w.name)}</b>${pips(w.bond[p.id], PAL_EXPERT)}</button>`).join('')}</div>` : ''}<p class="fact">${KINDS[p.kind].fact}</p><div class="row"><button class="btn" id="dr">${ico('hanger')}Dress up</button><button class="btn green" data-close>Done</button></div>`, true, draw);
+  SNAP.show($('#stand'), model(p)); nameBox(p); sheet.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { snd.tap(); badge(S.staff.find(w => w.id === +b.dataset.w)); }); $('#dr').onclick = () => { snd.tap(); dressUp(p); };
 }
 
 // ---- Things that cost friendship points ----
@@ -280,27 +301,89 @@ function dressUp(p) {
 
 // ---- Finding your way ----
 function finder() {
-  const row = a => `<h3>${AREAS[a].name}</h3><div class="find">${[0, 1, 2].map(j => { const i = a * PLOTS + j, p = at(i); return p ? `<button data-id="${p.id}">${ART.animal(p.kind, moodOf(p))}<b>${esc(p.name)}</b><span>${needs(p).map(ico).join('') || ico('star')}</span></button>` : `<button data-i="${i}" class="empty"><b>+</b>Empty home</button>`; }).join('')}</div>`;
-  openSheet(`<h2>Where to?</h2>${Array.from({ length: S.area + 1 }, (_, a) => row(a)).join('')}<div class="row">${AREAS[S.area + 1] ? `<button class="btn" id="tw">${ico('hammer')}The wall</button>` : ''}<button class="btn plain" id="th">The entrance</button></div>`); sheet.classList.add('wide');
+  const row = a => `<h3>${AREAS[a].name}</h3><div class="find">${[0, 1, 2].map(j => { const i = a * PLOTS + j, all = S.pals.filter(p => p.plot === i); return all.length ? all.map(p => `<button data-id="${p.id}">${ART.animal(p.kind, moodOf(p))}<b>${esc(p.name)}</b><span>${needs(p).map(ico).join('') || ico('star')}</span></button>`).join('') : `<button data-i="${i}" class="empty"><b>+</b>Empty home</button>`; }).join('')}</div>`;
+  openSheet(`<h2>Where to?</h2>${Array.from({ length: S.area + 1 }, (_, a) => row(a)).join('')}<div class="row">${AREAS[S.area + 1] ? `<button class="btn" id="tw">${ico('hammer')}The wall</button>` : ''}<button class="btn plain" id="th">The entrance</button>${S.staff.length ? '<button class="btn plain" id="jobs">Workers</button>' : ''}</div>`); sheet.classList.add('wide');
   const jump = f => { snd.jump(); closeSheet(true); f(); }; sheet.querySelectorAll('[data-id]').forEach(b => b.onclick = () => jump(() => visit(spotOf(S.pals.find(p => p.id === +b.dataset.id)), true))); sheet.querySelectorAll('[data-i]').forEach(b => b.onclick = () => jump(() => visit({ type: 'plot', i: +b.dataset.i }, true)));
-  if ($('#tw')) $('#tw').onclick = () => jump(() => visit({ type: 'wall' }, true)); $('#th').onclick = () => jump(() => WORLD.home());
+  if ($('#tw')) $('#tw').onclick = () => jump(() => visit({ type: 'wall' }, true)); if ($('#jobs')) $('#jobs').onclick = () => { snd.tap(); rota(); }; $('#th').onclick = () => jump(() => WORLD.home());
+}
+
+// ---- Workers: hiring, today's jobs, and what they do ----
+const pips = (n = 0, of) => n >= of ? `<span class="pro">${ico('star')}Expert</span>` : `<span class="pips" role="img" aria-label="${n} of ${of} days">${Array.from({ length: of }, (_, i) => `<u class="${i < n ? 'on' : ''}"></u>`).join('')}</span>`;
+const crewCards = () => WORKERS.map((q, k) => { const w = S.staff.find(o => o.k === k), c = HIRE[S.staff.length]; return w ? `<button class="card own" data-w="${w.id}">${ART.worker(k)}${esc(w.name)}<span>See badges</span></button>` : `<div class="card">${ART.worker(k)}${q.name}<span>${q.about}</span><button class="btn" data-hire="${k}" ${S.coins < c ? 'disabled' : ''}>Hire ${coin(c)}</button></div>`; });
+function hire(k) {
+  const c = HIRE[S.staff.length]; if (S.coins < c || S.staff.some(w => w.k === k)) return; spend(c); const w = { id: k + 1, k, name: WORKERS[k].name, on: null, step: 0, days: 0, bond: {}, kinds: {} }; S.staff.push(w); save(); draw(); snd.yay();
+  openSheet(`<div class="big pic">${ART.worker(k)}</div><h2>${esc(w.name)} works here now!</h2><p>${WORKERS[k].about}</p><p>${PAL_EXPERT} days with the same animal makes ${esc(w.name)} an expert on that animal. ${KIND_EXPERT} days with the same kind makes an expert on the whole kind, and your zoo gets room for one more.</p><button class="btn green" id="jobs">Choose today’s jobs</button>`, true, draw); $('#jobs').onclick = () => { snd.tap(); rota(); };
+}
+function rota() { // who looks after whom today
+  const jobs = w => (w.on || []).map(id => S.pals.find(p => p.id === id)).filter(Boolean), started = w => w.step > 0;
+  openSheet(`<h2>Today’s jobs</h2><p>Tap a worker, then choose up to ${JOBS} animals.</p><div class="rota">${S.staff.map(w => `<button data-w="${w.id}" ${started(w) ? 'disabled' : ''}>${ART.worker(w.k)}<b>${esc(w.name)}</b><span>${jobs(w).map(p => `<i>${ART.animal(p.kind, 'happy')}</i>${esc(p.name)}`).join(' ') || 'Resting'}</span>${started(w) ? '<small>Already busy</small>' : ''}</button>`).join('')}</div><div class="row"><button class="btn plain" id="mix">Choose for me</button><button class="btn green" id="done">Done</button></div>`, true, draw); sheet.classList.add('wide');
+  sheet.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { snd.tap(); assign(S.staff.find(w => w.id === +b.dataset.w)); });
+  $('#mix').onclick = () => { snd.jump(); const free = S.staff.filter(w => !started(w)); free.forEach(w => w.on = []); for (let i = 0; i < JOBS; i++) for (const w of free) { const p = shuffle(S.pals.filter(p => !minder(p))).sort((a, b) => cared(a) - cared(b) || kindExpert(w, a.kind) - kindExpert(w, b.kind) || (w.kinds[b.kind] || 0) - (w.kinds[a.kind] || 0))[0]; if (p) w.on.push(p.id); } save(); rota(); };
+  $('#done').onclick = () => { S.staff.forEach(w => w.on ||= []); save(); snd.tap(); closeSheet(); };
+}
+function assign(w) {
+  const on = new Set(w.on || []);
+  openSheet(`<h2>${esc(w.name)}’s animals today</h2><p id="ok" role="status"></p><div class="find">${S.pals.map(p => { const o = minder(p); return `<button data-id="${p.id}" ${o && o !== w ? 'disabled' : ''}>${ART.animal(p.kind, 'happy')}<b>${esc(p.name)}</b>${o && o !== w ? `<small>With ${esc(o.name)}</small>` : pips(w.bond[p.id], PAL_EXPERT)}</button>`; }).join('')}</div><button class="btn green" id="done">Done</button>`, false); sheet.classList.add('wide');
+  const ui = () => { sheet.querySelectorAll('[data-id]').forEach(b => b.setAttribute('aria-pressed', on.has(+b.dataset.id))); $('#ok').textContent = `${on.size} of ${JOBS} chosen`; };
+  sheet.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { const id = +b.dataset.id; snd.tap(); if (!on.delete(id)) { if (on.size >= JOBS) on.delete([...on][0]); on.add(id); } ui(); }); $('#done').onclick = () => { snd.tap(); w.on = [...on]; save(); rota(); }; ui();
+}
+function badge(w, back) { // a worker's friends and badges
+  const pals = S.pals.filter(p => w.bond[p.id]).sort((a, b) => w.bond[b.id] - w.bond[a.id]), kinds = ORDER.filter(k => w.kinds[k]).sort((a, b) => w.kinds[b] - w.kinds[a]);
+  openSheet(`<div class="hero"><div class="doll">${ART.worker(w.k)}</div><div><label class="name" for="nm"><input id="nm" maxlength="12" autocomplete="off" aria-label="Name" value="${esc(w.name)}"></label><small>${WORKERS[w.k].about}</small></div></div>
+    <h3>Animal friends</h3>${pals.length ? `<ul class="sum">${pals.map(p => `<li><i>${ART.animal(p.kind, 'happy')}</i>${esc(p.name)}<b>${pips(w.bond[p.id], PAL_EXPERT)}</b></li>`).join('')}</ul>` : `<p>${esc(w.name)} hasn’t spent a day with an animal yet.</p>`}
+    ${kinds.length ? `<h3>Kinds of animals</h3><ul class="sum">${kinds.map(k => `<li><i>${ART.animal(k, 'happy')}</i>${KINDS[k].label}<b>${pips(w.kinds[k], KIND_EXPERT)}</b></li>`).join('')}</ul>` : ''}<p class="fact">Experts earn double coins when they care for an animal they know well.</p><button class="btn green" id="ok">${back ? 'Back' : 'Done'}</button>`, true, draw); nameBox(w); $('#ok').onclick = () => { snd.tap(); back ? back() : closeSheet(); };
+}
+function chore(w) { // One bit of care: food, water, then petting for each animal. Anything the player has already done is skipped.
+  const p = S.pals.find(q => q.id === w.on[Math.floor(w.step / 3)]), f = ['food', 'water', 'love'][w.step % 3]; w.step++; if (!p || p[f]) return null;
+  p[f] = true; const c = [FOOD_COINS, WATER_COINS, CUDDLE_COINS][['food', 'water', 'love'].indexOf(f)] * (palExpert(w, p) || kindExpert(w, p.kind) ? 2 : 1); earn(c); if (cared(p) && p.hearts < HEARTS) p.hearts++; return { p, c, icon: f === 'food' ? KINDS[p.kind].food : f === 'water' ? 'water' : 'heart' };
+}
+const working = w => w.on && w.step < w.on.length * 3, clock = {};
+setInterval(() => { // workers get on with it while the player walks around
+  if (playing || busy || !veil.hidden || document.hidden || !S.me || $('#night').classList.contains('on')) return;
+  for (const w of S.staff) { if (!working(w) || !(WORLD.atWork?.(w.id) ?? true)) continue; if ((clock[w.id] = (clock[w.id] || 0) + 1) < 5) continue; clock[w.id] = 0; let d; while (working(w) && !(d = chore(w))); save(); if (d) { WORLD.help?.(w, d.p, d.icon); setTimeout(() => WORLD.float(d.p, 'coin', d.c), 700); } WORLD.sync(S, !!AREAS[S.area + 1], TAGS); hud(); if (here?.type === 'pal' && d?.p.id === here.id) nearby(here); break; }
+}, 1000);
+function endShifts() { // at night every worker finishes, and gets to know the animals better
+  const news = []; for (const w of S.staff) { while (working(w)) chore(w); for (const id of w.on || []) { const p = S.pals.find(q => q.id === id); if (!p) continue; w.days++; const b = w.bond[id] = (w.bond[id] || 0) + 1, before = room(p.kind), k = w.kinds[p.kind] = (w.kinds[p.kind] || 0) + 1; if (b === PAL_EXPERT) news.push([w, `${esc(w.name)} is now an expert on ${esc(p.name)}!`]); if (k === KIND_EXPERT) news.push([w, `${esc(w.name)} is now ${an(p.kind)} expert!${room(p.kind) > before ? ` Your zoo has room for one more ${low(p.kind)}.` : ''}`]); } w.on = null; w.step = 0; } return news;
+}
+
+// ---- Pop-ups that explain the game, one page at a time ----
+const HELP = {
+  basics: () => [
+    [ART.animal('panda', 'happy'), 'Look after your animals', 'Drag anywhere to walk, or tap a place to go there. Every day your animals need food, water and petting. Happy animals bring in visitors, and visitors leave coins.'],
+    [ico('coin'), 'Make your zoo bigger', 'Win coins in the mini games. Spend them on animals and decorations, and on breaking the wall to open a new part of the zoo.'],
+    [ico('friend'), 'Friendship points', 'Feed, pet and play with an animal to earn them. They buy hats, clothes and fur dye for your animals, and new outfits for you.']],
+  crew: () => [
+    [ART.worker(0), 'Hire workers', `Tap Shop, then Workers, and pay coins to hire someone. A worker feeds, waters and pets up to ${JOBS} animals a day.`],
+    [ART.worker(3) + ART.animal('rabbit', 'happy'), 'You choose their jobs', 'Every morning, choose which animals each worker looks after. Give them a different animal each day to make lots of friends, or the same one to make best friends.'],
+    [ART.worker(2) + ART.animal('panda', 'happy'), 'Animal experts', `${PAL_EXPERT} days with the same animal makes a worker an expert on that animal. ${KIND_EXPERT} days with the same kind, like pandas, makes them an expert on that kind. Experts earn double coins.`],
+    [ART.animal('panda', 'happy') + ART.animal('panda', 'ok'), 'Room for more', `Each expert on a kind of animal makes room for one more of it, up to ${HERD} together. Buy it in the shop, under Animals. Tap a worker to see their badges.`]],
+  players: () => [
+    [S.me ? SNAP.person(S.me.look) : ico('star'), 'Everyone has their own zoo', 'Pick who’s playing when the game opens. To change players later, tap Me, then Switch player. Each player’s animals and coins stay separate.'],
+    [ico('map'), 'Take your zoo with you', 'To play in a different app or on another device, tap Me, then Play somewhere else, and copy the link. Open that link in the new place and tap Bring it here. After that, keep playing in just one place.']],
+};
+function guide(list, after) {
+  const pages = list.flatMap(k => HELP[k]()); let i = 0; if (list.includes('crew') && !S.seen) { S.seen = 1; save(); }
+  const show = () => { const [pic, title, text] = pages[i], end = i === pages.length - 1; openSheet(`<div class="big tip">${pic}</div><h2>${title}</h2><p>${text}</p><small>${i + 1} of ${pages.length}</small><div class="row">${i ? '<button class="btn plain" id="prev">Back</button>' : ''}<button class="btn green" id="more">${end ? 'Got it' : 'Next'}</button></div>`, true, after || draw); if (i) $('#prev').onclick = () => { snd.tap(); i--; show(); }; $('#more').onclick = () => { snd.tap(); if (end) closeSheet(); else { i++; show(); } }; };
+  show();
 }
 
 // ---- Shop ----
 let tab = 'pals', target = null;
 function shop(which, spot) {
-  if (which) tab = which; target = spot ?? null;
-  const pals = () => ORDER.map(k => { const q = KINDS[k], own = S.pals.some(p => p.kind === k), lock = q.area > S.area; return `<div class="card ${own ? 'own' : ''} ${lock ? 'lock' : ''}">${ART.animal(k, own ? 'happy' : 'ok')}${q.label}${own ? '<span>In your zoo</span>' : lock ? `<span>Break the wall to ${AREAS[q.area].name}</span>` : `<button class="btn" data-pal="${k}" ${S.coins < q.cost ? 'disabled' : ''}>${coin(q.cost)}</button>`}</div>`; });
+  if (which) tab = which; target = spot ?? null; if (tab === 'crew' && !S.seen) return guide(['crew'], () => shop('crew'));
+  const pals = () => ORDER.map(k => { const q = KINDS[k], n = herd(k).length, own = n > 0, more = own && n < room(k), lock = q.area > S.area, cost = own ? Math.max(EXTRA, q.cost) : q.cost; return `<div class="card ${own ? 'own' : ''} ${lock ? 'lock' : ''}">${ART.animal(k, own ? 'happy' : 'ok')}${q.label}${own ? `<span>${n > 1 ? `${n} in your zoo` : 'In your zoo'}</span>` : ''}${own && !more ? '' : lock ? `<span>Break the wall to ${AREAS[q.area].name}</span>` : `<button class="btn" data-pal="${k}" ${S.coins < cost ? 'disabled' : ''}>${own ? '+1 ' : ''}${coin(cost)}</button>`}</div>`; });
   const deco = () => Object.entries(DECOR).map(([k, [l, c, a]]) => { const lock = a > S.area, bag = S.bag[k] || 0; return `<div class="card ${lock ? 'lock' : ''}">${ART.decor(k)}${l}${lock ? `<span>Break the wall to ${AREAS[a].name}</span>` : `<button class="btn ${bag ? 'green' : ''}" data-deco="${k}" ${!bag && S.coins < c ? 'disabled' : ''}>${bag ? `Place (${bag} saved)` : coin(c)}</button>`}</div>`; });
-  openSheet(`<h2>Shop</h2><div class="tabs"><button data-tab="pals" aria-pressed="${tab === 'pals'}">Animals</button><button data-tab="deco" aria-pressed="${tab === 'deco'}">Decorations</button><span class="tag">${coin(S.coins)}</span></div><div class="shop">${(tab === 'pals' ? pals() : deco()).join('')}</div>`, true); sheet.classList.add('wide');
+  openSheet(`<h2>Shop</h2><div class="tabs"><button data-tab="pals" aria-pressed="${tab === 'pals'}">Animals</button><button data-tab="deco" aria-pressed="${tab === 'deco'}">Decorations</button><button data-tab="crew" aria-pressed="${tab === 'crew'}">Workers</button><span class="tag">${coin(S.coins)}</span></div>${tab === 'crew' ? `<p>Workers feed, water and pet up to ${JOBS} animals a day. You choose which ones.</p><div class="row">${S.staff.length ? '<button class="btn green" id="jobs">Today’s jobs</button>' : ''}<button class="btn plain" id="tips">How workers work</button></div>` : tab === 'pals' && S.staff.length ? `<p class="fact">When a worker becomes an expert on a kind of animal, there’s room for one more of it.</p>` : ''}<div class="shop">${(tab === 'pals' ? pals() : tab === 'deco' ? deco() : crewCards()).join('')}</div>`, true); sheet.classList.add('wide');
   sheet.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { snd.tap(); shop(b.dataset.tab); });
+  if ($('#tips')) $('#tips').onclick = () => { snd.tap(); guide(['crew'], () => shop('crew')); };
+  if ($('#jobs')) $('#jobs').onclick = () => { snd.tap(); rota(); }; sheet.querySelectorAll('[data-hire]').forEach(b => b.onclick = () => hire(+b.dataset.hire)); sheet.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { snd.tap(); badge(S.staff.find(w => w.id === +b.dataset.w), () => shop('crew')); });
   sheet.querySelectorAll('[data-pal]').forEach(b => b.onclick = () => buyPal(b.dataset.pal)); sheet.querySelectorAll('[data-deco]').forEach(b => b.onclick = () => buyDecor(b.dataset.deco));
 }
 function buyPal(k) {
-  const q = KINDS[k], plot = tab === 'pals' && target != null && !at(target) ? target : freePlot(); if (S.coins < q.cost || plot < 0 || S.pals.some(p => p.kind === k)) return;
-  spend(q.cost); const p = { ...PAL, wear: {}, id: Math.max(0, ...S.pals.map(o => o.id)) + 1, kind: k, name: pick(q.names), plot, hearts: 1 }; S.pals.push(p); save(); closeSheet(true); draw(); visit(spotOf(p), true); snd.yay();
-  const full = S.pals.length === ORDER.length && !S.won; if (full) { S.won = true; save(); }
-  setTimeout(() => { if (playing || !veil.hidden) return; openSheet(`<h2>${esc(an(k)[0].toUpperCase() + an(k).slice(1))} moved in!</h2><div class="big">${ART.animal(k, 'happy')}</div><label class="name" for="nm">Name <input id="nm" maxlength="12" autocomplete="off" value="${esc(p.name)}"></label><p>${q.fact}</p><button class="btn green" id="ok">${full ? 'Hooray!' : 'Say hello'}</button>`, false, draw); nameBox(p); $('#ok').onclick = () => { snd.tap(); closeSheet(); if (full) party(); }; }, 2600);
+  const q = KINDS[k], kin = herd(k), cost = kin.length ? Math.max(EXTRA, q.cost) : q.cost, plot = kin.length ? kin[0].plot : tab === 'pals' && target != null && !at(target) ? target : freePlot(); if (S.coins < cost || plot < 0 || kin.length && kin.length >= room(k)) return;
+  const names = q.names.filter(n => !kin.some(p => p.name === n)); spend(cost); const p = { ...PAL, wear: {}, id: Math.max(0, ...S.pals.map(o => o.id)) + 1, kind: k, name: pick(names.length ? names : q.names), plot, hearts: 1 }; S.pals.push(p); save(); closeSheet(true); draw(); visit(spotOf(p), true); snd.yay();
+  const full = species() === ORDER.length && !S.won; if (full) { S.won = true; save(); }
+  setTimeout(() => { if (playing || !veil.hidden) return; openSheet(`<h2>${kin.length ? `Another ${low(k)}` : esc(an(k)[0].toUpperCase() + an(k).slice(1))} moved in!</h2><div class="big">${ART.animal(k, 'happy')}</div><label class="name" for="nm">Name <input id="nm" maxlength="12" autocomplete="off" value="${esc(p.name)}"></label><p>${q.fact}</p><button class="btn green" id="ok">${full ? 'Hooray!' : 'Say hello'}</button>`, false, draw); nameBox(p); $('#ok').onclick = () => { snd.tap(); closeSheet(); if (full) party(); }; }, 2600);
 }
 function buyDecor(k) {
   const spot = tab === 'deco' && target != null && !S.decor[target] ? target : freeSpot();
@@ -339,16 +422,16 @@ async function hitWall() {
 
 // ---- Days ----
 function askNext() {
-  const left = S.pals.filter(p => !cared(p)); if (!left.length) return nextDay();
-  openSheet(`<div class="big">${ART.animal(left[0].kind, 'ok')}</div><h2>${left.length > 1 ? `${left.length} animals still need you` : `${esc(left[0].name)} still needs you`}</h2><p>Animals that miss food, water or petting don’t earn visitor coins today, and they lose a heart if they got nothing at all.</p><div class="row"><button class="btn green" id="stay">Take care of ${esc(left[0].name)}</button><button class="btn plain" id="skip">Next day anyway</button></div>`);
+  const left = S.pals.filter(p => !cared(p) && !minder(p)); if (!left.length) return nextDay();
+  openSheet(`<div class="big">${ART.animal(left[0].kind, 'ok')}</div><h2>${left.length > 1 ? `${left.length} animals still need you` : `${esc(left[0].name)} still needs you`}</h2><p>Animals that miss food, water or petting don’t earn visitor coins today, and they lose a heart if they got nothing at all.</p><div class="row"><button class="btn green" id="stay">Take care of ${esc(left[0].name)}</button>${S.staff.some(w => !w.step && (w.on?.length || 0) < JOBS) ? '<button class="btn plain" id="jobs">Ask a worker</button>' : ''}<button class="btn plain" id="skip">Next day anyway</button></div>`); if ($('#jobs')) $('#jobs').onclick = () => { snd.tap(); rota(); };
   $('#stay').onclick = () => { closeSheet(true); visit(spotOf(left[0]), true); }; $('#skip').onclick = () => { closeSheet(true); nextDay(); };
 }
 async function nextDay() {
   const n = $('#night'); if (n.classList.contains('on')) return;
-  const happy = S.pals.filter(cared), animals = happy.reduce((a, p) => a + p.hearts * HEART_PAY, 0), decor = happy.length ? Object.keys(S.decor).length * DECOR_PAY : 0, total = animals + decor;
+  const news = endShifts(), happy = S.pals.filter(cared), animals = happy.reduce((a, p) => a + p.hearts * HEART_PAY, 0), decor = happy.length ? Object.keys(S.decor).length * DECOR_PAY : 0, total = animals + decor;
   S.pals.forEach(p => { if (!p.food && !p.water && !p.love) p.hearts = Math.max(0, p.hearts - 1); p.food = p.water = p.love = false; p.pets = p.plays = 0; }); S.day++; earn(total); save();
   n.innerHTML = ART.item('moon') + 'Good night, animals'; n.classList.add('on'); [523, 440, 349].forEach((f, i) => tone(f, .5, 'sine', .1, i * .35)); await wait(1700); draw(); n.classList.remove('on'); await wait(500); if (playing || !veil.hidden) return;
-  openSheet(`<h2>Good morning! Day ${S.day}</h2><div class="trio">${(happy.length ? happy : S.pals).slice(0, 3).map(p => ART.animal(p.kind, happy.length ? 'happy' : 'ok')).join('')}</div><p>${total ? `Visitors loved your zoo and left you ${total} coins.` : 'No visitor coins yesterday. Give your animals food, water and petting to make them happy.'}</p>${total ? `<ul class="sum"><li>${ico('heart')}Happy animals<b>${animals}</b></li><li>${ico('star')}Decorations<b>${decor}</b></li></ul>` : ''}<button class="btn" data-close>Start the day</button>`); if (total) snd.coin();
+  openSheet(`<h2>Good morning! Day ${S.day}</h2><div class="trio">${(happy.length ? happy : S.pals).slice(0, 3).map(p => ART.animal(p.kind, happy.length ? 'happy' : 'ok')).join('')}</div><p>${total ? `Visitors loved your zoo and left you ${total} coins.` : 'No visitor coins yesterday. Give your animals food, water and petting to make them happy.'}</p>${total ? `<ul class="sum"><li>${ico('heart')}Happy animals<b>${animals}</b></li><li>${ico('star')}Decorations<b>${decor}</b></li></ul>` : ''}${news.map(([w, t]) => `<div class="news">${ART.worker(w.k)}<span>${t}</span></div>`).join('')}${S.staff.length ? '<button class="btn green" id="jobs">Choose today’s jobs</button>' : '<button class="btn" data-close>Start the day</button>'}`); if (news.length) snd.yay(); else if (total) snd.coin(); if ($('#jobs')) $('#jobs').onclick = () => { snd.tap(); rota(); };
 }
 
 // ---- Your character ----
@@ -375,11 +458,13 @@ async function unpack(text) {
 function clean(z) { // A link can come from anyone, so only what the game knows is let in.
   const f = fresh(), num = (v, d = 0) => Number.isFinite(+v) ? Math.max(0, Math.min(1e7, Math.round(+v))) : d, text = (v, n, d) => String(v || d).slice(0, n), word = v => /^#?\w{1,20}$/.test(v), some = (o, ok) => Object.fromEntries(Object.entries(o || {}).filter(ok)), base = newLook();
   for (const k of ['run', 'n', 'day', 'coins', 'fp', 'area', 'hits']) f[k] = num(z[k], f[k]);
-  f.pid = /^\w{1,24}$/.test(z.pid) ? z.pid : newId(); f.born = Date.now(); f.zoo = text(z.zoo, 16, 'My Zoo'); f.mute = !!z.mute; f.won = !!z.won;
+  f.pid = /^\w{1,24}$/.test(z.pid) ? z.pid : newId(); f.born = Date.now(); f.zoo = text(z.zoo, 16, 'My Zoo'); f.mute = !!z.mute; f.won = !!z.won; if (z.seen) f.seen = 1;
   f.me = z.me && { name: text(z.me.name, 12, 'Zookeeper'), look: Object.fromEntries(PARTS.map(([k]) => [k, ART.LOOK[k].includes(z.me.look?.[k]) ? z.me.look[k] : base[k]])) };
   f.pals = z.pals.map((p, i) => ({ ...PAL, id: num(p.id, i + 1), kind: p.kind, name: text(p.name, 12, 'Mochi'), plot: num(p.plot, i), hearts: Math.min(HEARTS, num(p.hearts)), food: !!p.food, water: !!p.water, love: !!p.love, pets: num(p.pets), plays: num(p.plays), bond: num(p.bond), wear: some(p.wear, ([k, v]) => word(k) && word(v)) }));
   f.known = (z.known || []).filter(k => KINDS[k]); f.own = Object.fromEntries(Object.keys(z.own || {}).filter(k => /^\w+:\w+:#?\w+$/.test(k)).map(k => [k, 1]));
   f.decor = some(z.decor, ([k, v]) => /^\d+$/.test(k) && DECOR[v]); f.bag = Object.fromEntries(Object.entries(z.bag).filter(([k]) => DECOR[k]).map(([k, v]) => [k, num(v, 1)]));
+  const count = (o, ok) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => ok(k)).map(([k, v]) => [k, num(v)])), has = id => f.pals.some(p => p.id === id);
+  f.staff = (Array.isArray(z.staff) ? z.staff : []).filter((w, i, a) => WORKERS[w?.k] && a.findIndex(o => o?.k === w.k) === i).map(w => ({ id: w.k + 1, k: +w.k, name: text(w.name, 12, WORKERS[w.k].name), on: Array.isArray(w.on) ? w.on.map(Number).filter(has).slice(0, JOBS) : null, step: Math.min(JOBS * 3, num(w.step)), days: num(w.days), bond: count(w.bond, k => has(+k)), kinds: count(w.kinds, k => KINDS[k]) }));
   for (const k in f.st) if (k !== 'best') f.st[k] = num(z.st[k]); f.st.best = Object.fromEntries(Object.entries(z.st.best || {}).filter(([k]) => /^\w+$/.test(k)).map(([k, v]) => [k, num(v)])); return f;
 }
 async function carry() {
@@ -406,7 +491,7 @@ async function fromLink() {
 }
 addEventListener('hashchange', fromLink);
 
-function swap(z) { S = z; if (z.pid) try { localStorage.setItem(LAST, z.pid); } catch {} here = null; closeSheet(true); WORLD.reset(); WORLD.home(); draw(); if (!S.me) maker(true); }
+function swap(z) { S = z; if (z.pid) try { localStorage.setItem(LAST, z.pid); } catch {} here = null; closeSheet(true); WORLD.reset(); WORLD.home(); draw(); if (!S.me) maker(true); else if (!S.seen) guide(['crew', 'players']); } // someone who played before workers existed sees what's new, once
 function maker(first) {
   let part = 'hair', run = 0, doll = null; const look = { back: 'none', ...(S.me?.look || newLook()) }, shots = {};
   openSheet(`<h2>${first ? 'Make your zookeeper' : 'Change my look'}</h2>${first ? '' : `<span class="tag fp">${ico('friend')}${S.fp}</span>`}<div class="stand" id="stand"></div><label class="name" for="who">Name <input id="who" maxlength="12" autocomplete="off" placeholder="Your name" value="${esc(S.me?.name || '')}"></label>${first ? `<label class="name" for="zn">Zoo <input id="zn" maxlength="16" autocomplete="off" value="${esc(S.zoo)}"></label>` : ''}<div class="parts">${PARTS.filter(([k]) => !first || k !== 'back').map(([k, l]) => `<button data-p="${k}">${l}</button>`).join('')}</div><div class="opts" id="opts"></div><p class="fact" id="why"></p><div class="row">${first && players().length ? '<button class="btn plain" id="back">Back</button>' : ''}<button class="btn plain" id="mixup">Surprise me</button><button class="btn green" id="done">${first ? 'Start' : 'Save'}</button></div>${first && !players().length ? '<button class="link" id="bring">I already have a zoo</button>' : ''}`, !first); sheet.classList.add('wide');
@@ -431,11 +516,11 @@ function maker(first) {
 }
 function profile() {
   const t = S.st, rank = [...RANKS].reverse().find(r => t.earned >= r[0]), up = RANKS[RANKS.indexOf(rank) + 1], hearts = S.pals.reduce((a, p) => a + p.hearts, 0), best = GAMES.map(g => [g, [3, 2, 1, 0].find(l => t.best[g.id + l] != null)]).filter(b => b[1] != null);
-  const row = [['Animals', `${S.pals.length} of ${ORDER.length}`], ['Coins now', S.coins], ['Coins earned', t.earned], ['Animal hearts', `${hearts} of ${S.pals.length * HEARTS}`], ['Walls broken', `${S.area} of ${AREAS.length - 1}`], ['Decorations', Object.keys(S.decor).length], ['Days', S.day], ['Games played', t.games], ['Meals and drinks', t.fed], ['Times petted', t.cuddles], ['Ball games', t.plays], ['Friendship points', t.friend]];
+  const row = [['Kinds of animals', `${species()} of ${ORDER.length}`], ['Animals', S.pals.length], ['Workers', S.staff.length], ['Coins now', S.coins], ['Coins earned', t.earned], ['Animal hearts', `${hearts} of ${S.pals.length * HEARTS}`], ['Walls broken', `${S.area} of ${AREAS.length - 1}`], ['Decorations', Object.keys(S.decor).length], ['Days', S.day], ['Games played', t.games], ['Meals and drinks', t.fed], ['Times petted', t.cuddles], ['Ball games', t.plays], ['Friendship points', t.friend]];
   openSheet(`<div class="hero"><div class="doll">${SNAP.person(S.me.look)}</div><div><h2>${esc(S.me.name)}</h2><b>${rank[1]}</b>${up ? `<div class="bar"><u style="width:${Math.round((t.earned - rank[0]) / (up[0] - rank[0]) * 100)}%"></u></div><small>${up[0] - t.earned} more coins to become ${up[1]}</small>` : '<small>That’s the highest rank!</small>'}<button class="btn" id="look">Change my look</button></div></div>
-    <dl class="stats">${row.map(([l, v]) => `<div><dd>${v}</dd><dt>${l}</dt></div>`).join('')}</dl><h3>Best scores</h3>${best.length ? `<ul class="sum">${best.map(([g, l]) => `<li>${g.name}, ${LEVELS[l]}<b>${t.best[g.id + l]}</b></li>`).join('')}</ul>` : '<p>Play a mini game to set a score.</p>'}<label class="name" for="zn">Zoo name <input id="zn" maxlength="16" autocomplete="off" value="${esc(S.zoo)}"></label><div class="row"><button class="btn plain" id="switch">Switch player</button><button class="btn plain" id="carry">Play somewhere else</button></div><button class="link" id="again">Start my zoo over</button>`, true, draw); sheet.classList.add('wide');
+    <dl class="stats">${row.map(([l, v]) => `<div><dd>${v}</dd><dt>${l}</dt></div>`).join('')}</dl><h3>Best scores</h3>${best.length ? `<ul class="sum">${best.map(([g, l]) => `<li>${g.name}, ${LEVELS[l]}<b>${t.best[g.id + l]}</b></li>`).join('')}</ul>` : '<p>Play a mini game to set a score.</p>'}<label class="name" for="zn">Zoo name <input id="zn" maxlength="16" autocomplete="off" value="${esc(S.zoo)}"></label><div class="row"><button class="btn plain" id="switch">Switch player</button><button class="btn plain" id="carry">Play somewhere else</button><button class="btn plain" id="tips">How to play</button></div><button class="link" id="again">Start my zoo over</button>`, true, draw); sheet.classList.add('wide');
   $('#look').onclick = () => { snd.tap(); maker(false); }; $('#zn').oninput = e => { S.zoo = e.target.value.trim() || 'My Zoo'; save(); };
-  $('#carry').onclick = () => { snd.tap(); carry(); }; $('#switch').onclick = () => { snd.tap(); who(); };
+  $('#tips').onclick = () => { snd.tap(); guide(['basics', 'crew', 'players'], profile); }; $('#carry').onclick = () => { snd.tap(); carry(); }; $('#switch').onclick = () => { snd.tap(); who(); };
   $('#again').onclick = () => { openSheet(`<h2>Start over?</h2><p>This clears ${esc(S.me.name)}’s animals, coins and zoo. It can’t be undone. If someone else wants to play, choose Switch player instead.</p><div class="row"><button class="btn green" data-close>Keep my zoo</button><button class="btn plain" id="wipe">Start over</button></div>`, true, draw); $('#wipe').onclick = () => { S = { ...fresh(), run: S.run + 1, mute: S.mute, pid: S.pid, born: S.born, from: S.from }; closeSheet(true); WORLD.reset(); WORLD.home(); draw(); maker(true); }; };
 }
 
@@ -633,7 +718,7 @@ $('#mute').onclick = () => { S.mute = !S.mute; save(); hud(); snd.tap(); };
 document.querySelectorAll('i[data-i]').forEach(i => i.innerHTML = ART.item(i.dataset.i));
 addEventListener('resize', () => nearby(here));
 const begin = async () => { if (!await fromLink()) leave(); };
-if (WORLD.start($('#view'), $('#labels'), { near: nearby, lost: () => openSheet('<h2>The zoo needs a rest</h2><p>Your zoo is saved. Reload the page to go back in.</p>', false) })) { WORLD.run(true); document.fonts?.ready.then(() => { WORLD.sign(); draw(); }); }
+if (WORLD.start($('#view'), $('#labels'), { near: nearby, worker: id => { snd.tap(); badge(S.staff.find(w => w.id === id)); }, lost: () => openSheet('<h2>The zoo needs a rest</h2><p>Your zoo is saved. Reload the page to go back in.</p>', false) })) { WORLD.run(true); document.fonts?.ready.then(() => { WORLD.sign(); draw(); }); }
 else openSheet('<h2>This device can’t show the 3D zoo</h2><p>You can still take care of your animals, shop and play every game. Tap Find to visit an animal.</p><button class="btn" data-close>Okay</button>', false, begin);
 draw(); if (veil.hidden) begin();
 }
